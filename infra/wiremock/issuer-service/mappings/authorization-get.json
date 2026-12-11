@@ -1,0 +1,15 @@
+{
+  "name": "decision-consultee",
+  "priority": 10,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/api/issuer/authorizations/[0-9a-f-]{36}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\n  \"transactionId\": \"{{request.pathSegments.[3]}}\",\n  \"status\": \"AUTORISEE\",\n  \"authorizationCode\": \"A1B2C3\",\n  \"amount\": 1250,\n  \"maskedPan\": \"411111******1111\",\n  \"respondedAt\": \"{{now}}\"\n}"
+  }
+}

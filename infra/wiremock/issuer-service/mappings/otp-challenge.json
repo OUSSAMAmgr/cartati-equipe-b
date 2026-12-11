@@ -1,0 +1,15 @@
+{
+  "name": "otp-renvoye",
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "url": "/api/issuer/otp/challenge"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\n  \"transactionId\": \"{{jsonPath request.body '$.transactionId'}}\",\n  \"otpExpiresAt\": \"{{now offset='5 minutes'}}\",\n  \"otpAttemptsLeft\": 3\n}"
+  }
+}

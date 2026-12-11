@@ -1,0 +1,15 @@
+{
+  "name": "reversal-provision-liberee",
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "url": "/api/issuer/reversals"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\n  \"transactionId\": \"{{jsonPath request.body '$.transactionId'}}\",\n  \"result\": \"RELEASED\",\n  \"status\": \"ANNULEE\",\n  \"processedAt\": \"{{now}}\"\n}"
+  }
+}
