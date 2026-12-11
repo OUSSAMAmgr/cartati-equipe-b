@@ -1,0 +1,15 @@
+{
+  "name": "otp-autre-refusee",
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "url": "/api/issuer/otp/verify"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\n  \"transactionId\": \"{{jsonPath request.body '$.transactionId'}}\",\n  \"status\": \"REFUSEE\",\n  \"refusalCode\": \"OTP_INVALIDE\",\n  \"amount\": 1250,\n  \"maskedPan\": \"411111******0004\",\n  \"respondedAt\": \"{{now}}\"\n}"
+  }
+}

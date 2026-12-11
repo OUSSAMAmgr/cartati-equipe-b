@@ -1,0 +1,61 @@
+# Dépendances locales de l'équipe B (développement sur le poste).
+# Suppose le socle démarré : cd ../cartati-socle/infra && docker compose up -d
+# (Eureka localhost:8761, Kafka localhost:9092, Redis localhost:6379, Jaeger localhost:4318).
+#   cd infra && docker compose -f docker-compose.local.yml --env-file ../.env up -d
+# Puis lancer le(s) service(s) de l'équipe sur l'hôte : mvn -pl <service> spring-boot:run
+name: cartati-equipe-b
+
+services:
+  postgres-switch:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cartati_switch
+      POSTGRES_USER: ${DB_USERNAME:-cartati}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD doit être défini dans .env}
+    ports:
+      - "127.0.0.1:${SWITCH_DB_PORT:-15434}:5432"
+    volumes:
+      - postgres-switch:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  postgres-token:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cartati_token
+      POSTGRES_USER: ${DB_USERNAME:-cartati}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD doit être défini dans .env}
+    ports:
+      - "127.0.0.1:${TOKEN_DB_PORT:-15435}:5432"
+    volumes:
+      - postgres-token:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Stub WireMock de issuer-service (équipe C), conforme au contrat épinglé (contracts.version).
+  # Scénarios choisis par les 4 derniers chiffres du PAN : voir README.
+  issuer-service-stub:
+    image: wiremock/wiremock:3.9.2
+    command: ["--global-response-templating", "--disable-banner"]
+    ports:
+      - "127.0.0.1:${ISSUER_STUB_PORT:-8085}:8080"
+    volumes:
+      - ./wiremock/issuer-service:/home/wiremock:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/__admin/health > /dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-switch:
+  postgres-token:
