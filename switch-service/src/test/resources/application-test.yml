@@ -19,6 +19,9 @@ cartati:
   switch:
     reversal:
       retry-enabled: false
+    # Clé de test seulement (32 octets à zéro) ; en vrai : SWITCH_CARD_HASH_KEY
+    fraud:
+      card-hash-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
 
 # Circuit rapide à ouvrir et qui reste ouvert pendant un test (remis à zéro avant chaque test d'émetteur)
 resilience4j:
