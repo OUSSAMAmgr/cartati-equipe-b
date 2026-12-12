@@ -20,8 +20,9 @@
     <description>Services de l'équipe B (le switch route chaque demande vers la banque émettrice et produit la compensation du soir). Le socle (gateway, discovery, utilisateurs) est dans cartati-socle.</description>
 
     <modules>
-        <!-- Ajoutés au fil des lots : - `switch-service` : routage BIN, journal, timeout et reversal, anti-fraude, compensation, mode panne
-- `token-service` : portefeuille mobile (token ↔ PAN, cryptogramme, anti-rejeu) -->
+        <!-- switch-service : routage BIN, journal, timeout et reversal, anti-fraude, compensation, mode panne -->
+        <module>switch-service</module>
+        <!-- Ajouté au lot L15 : token-service (portefeuille mobile : token ↔ PAN, cryptogramme, anti-rejeu) -->
     </modules>
 
     <properties>
@@ -30,6 +31,8 @@
         <springdoc.version>2.6.0</springdoc.version>
         <!-- Bibliothèque commune publiée par cartati-socle (mvn install en local, GitHub Packages en CI) -->
         <cartati-commons.version>0.1.0-SNAPSHOT</cartati-commons.version>
+        <!-- Comme le socle : remplace la 1.19.8 de Spring Boot 3.3, refusée par Docker Engine 29 (API trop ancienne) -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencyManagement>
