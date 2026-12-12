@@ -73,6 +73,14 @@ racine de ce dépôt + contexte nommé `socle` pour compiler `cartati-commons` s
   (`PostgresIntegrationTest`) ; requêtes authentifiées par `jwt()` de spring-security-test.
 - Image : `docker build -f switch-service/Dockerfile --build-context socle=../cartati-socle -t cartati/switch-service .`
 
+### Routage BIN et journal
+- Table `bin_ranges` (plage de BIN → émetteur, la plus étroite l'emporte) ; BIN **453210** → `BANK_C`
+  (issuer-service). Mise en cache dans Redis (`cartati:switch:bin-routes::<bin>`, TTL `cartati.switch.bin-cache-ttl`,
+  10 min). Redis en panne : la base répond (fail-open), le paiement n'échoue pas. BIN inconnu : 422 `BIN_INCONNU`.
+- Journal `transactions` : une ligne par `transactionId` (clé primaire = idempotence), inscrite **EN_ATTENTE
+  avant l'appel à l'émetteur**, PAN masqué uniquement (ni PAN complet, ni CVV). Doublon : la décision stockée est
+  rejouée sans rappeler l'émetteur ; même `transactionId` avec une autre demande : 409 `IDEMPOTENCY_CONFLICT`.
+
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
 (`CARTATI_SECURITY_JWT_JWKSETURI`, défaut `http://localhost:8080/.well-known/jwks.json` via la gateway).
