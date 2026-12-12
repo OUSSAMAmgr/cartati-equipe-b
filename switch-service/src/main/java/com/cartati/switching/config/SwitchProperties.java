@@ -15,6 +15,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param issuers              émetteurs connus, par identifiant (celui de la table bin_ranges, ex. BANK_C)
  * @param reversal             relance des reversals restés sans accusé de l'émetteur
  * @param faultRefresh         fraîcheur des pannes lues en base par chaque réplique (mode panne, lot L11)
+ * @param fraud                règles anti-fraude (lot L11)
  */
 @ConfigurationProperties("cartati.switch")
 public record SwitchProperties(
@@ -23,7 +24,8 @@ public record SwitchProperties(
         @DefaultValue("PT1S") Duration issuerConnectTimeout,
         Map<String, Issuer> issuers,
         @DefaultValue Reversal reversal,
-        @DefaultValue("PT1S") Duration faultRefresh
+        @DefaultValue("PT1S") Duration faultRefresh,
+        @DefaultValue Fraud fraud
 ) {
 
     public SwitchProperties {
@@ -41,6 +43,27 @@ public record SwitchProperties(
             @DefaultValue("PT1M") Duration retryAfter,
             @DefaultValue("PT30S") Duration checkEvery,
             @DefaultValue("50") int batchSize
+    ) {
+    }
+
+    /**
+     * Anti-fraude simple, évaluée avant l'appel à l'émetteur ; une règle déclenchée → REFUSEE FRAUDE_SUSPECTEE.
+     *
+     * @param enabled        faux : aucune règle (déconseillé hors tests ciblés)
+     * @param cardHashKey    clé HMAC-SHA256 (base64, 32 octets, {@code SWITCH_CARD_HASH_KEY}) de l'empreinte de
+     *                       carte utilisée dans les clés Redis : jamais de PAN dans Redis
+     * @param velocityMax    demandes au plus par carte dans {@code velocityWindow} ; au-delà, refus
+     * @param velocityWindow fenêtre des compteurs de vélocité (Redis INCR + expiration)
+     * @param unusualAmount  montant (centimes) au-delà duquel une demande est jugée inhabituelle
+     * @param countryWindow  une carte vue dans un pays ne peut pas payer dans un autre pendant ce délai
+     */
+    public record Fraud(
+            @DefaultValue("true") boolean enabled,
+            String cardHashKey,
+            @DefaultValue("20") int velocityMax,
+            @DefaultValue("PT1M") Duration velocityWindow,
+            @DefaultValue("1000000") long unusualAmount,
+            @DefaultValue("PT1H") Duration countryWindow
     ) {
     }
 

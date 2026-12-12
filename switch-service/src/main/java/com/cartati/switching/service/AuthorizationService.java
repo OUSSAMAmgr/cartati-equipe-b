@@ -1,5 +1,6 @@
 package com.cartati.switching.service;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -14,13 +15,16 @@ import com.cartati.switching.domain.IssuerDecision;
 import com.cartati.switching.domain.SwitchTransaction;
 import com.cartati.switching.dto.AuthorizationRequest;
 import com.cartati.switching.exception.OtpNotExpectedException;
+import com.cartati.switching.fraud.FraudCheck;
+import com.cartati.switching.fraud.FraudRule;
 import com.cartati.switching.issuer.IssuerAuthorizationRequest;
 import com.cartati.switching.issuer.IssuerOutcome;
 import com.cartati.switching.issuer.OtpVerifyRequest;
 import com.cartati.switching.issuer.ResilientIssuerGateway;
 
 /**
- * Autorisation de bout en bout côté switch : journal (EN_ATTENTE, idempotent) → émetteur (résilient) → journal.
+ * Autorisation de bout en bout côté switch : journal (EN_ATTENTE, idempotent) → anti-fraude → émetteur
+ * (résilient) → journal. Une règle anti-fraude déclenchée refuse (FRAUDE_SUSPECTEE) sans appeler l'émetteur.
  * <p>
  * Volontairement SANS {@code @Transactional} : une transaction ouverte pendant l'appel à l'émetteur (jusqu'à
  * 5 s) tiendrait une connexion du pool et un verrou ; chaque écriture du journal est sa propre transaction
@@ -41,12 +45,14 @@ public class AuthorizationService {
     private final AuthorizationIntake intake;
     private final TransactionJournal journal;
     private final ResilientIssuerGateway issuers;
+    private final FraudCheck fraud;
 
     public AuthorizationService(AuthorizationIntake intake, TransactionJournal journal,
-                                ResilientIssuerGateway issuers) {
+                                ResilientIssuerGateway issuers, FraudCheck fraud) {
         this.intake = intake;
         this.journal = journal;
         this.issuers = issuers;
+        this.fraud = fraud;
     }
 
     /** @param replayed vrai si la réponse est celle, stockée, d'une demande déjà reçue */
@@ -60,6 +66,14 @@ public class AuthorizationService {
             return new Result(opened.transaction(), true);
         }
         SwitchTransaction tx = opened.transaction();
+        Optional<FraudRule> suspicious = fraud.evaluate(request);
+        if (suspicious.isPresent()) {
+            SwitchTransaction refused = journal.recordDecision(tx.getTransactionId(),
+                    IssuerDecision.refused(RefusalCode.FRAUDE_SUSPECTEE), 0);
+            log.info("Autorisation refusée par l'anti-fraude du switch ({}, {}) sans appel à {}",
+                    suspicious.get(), refused.getMaskedPan(), refused.getIssuerId());
+            return new Result(refused, false);
+        }
         IssuerAuthorizationRequest forward = new IssuerAuthorizationRequest(request.transactionId(),
                 request.amount(), request.currencyOrDefault(), request.channel(), request.merchantId(),
                 request.merchantName(), request.merchantCountry(), request.card(), false, request.requestedAt());
