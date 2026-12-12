@@ -137,6 +137,29 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
     }
 
     @Test
+    void capture_and_cancellation_follow_the_contract() throws Exception {
+        UUID captured = authorizedTransaction();
+        capture(captured, 5000).andExpect(status().isUnprocessableEntity()).andExpect(openApi().isValid(SWITCH_SPEC));
+        issuerCaptures(captured(captured, 1000));
+        capture(captured, 1000).andExpect(status().isOk()).andExpect(openApi().isValid(SWITCH_SPEC));
+        capture(captured, 1000).andExpect(status().isOk()).andExpect(openApi().isValid(SWITCH_SPEC));
+        capture(captured, 900).andExpect(status().isConflict()).andExpect(openApi().isValid(SWITCH_SPEC));
+        capture(UUID.randomUUID(), 900).andExpect(status().isNotFound()).andExpect(openApi().isValid(SWITCH_SPEC));
+        cancel(captured).andExpect(status().isConflict()).andExpect(openApi().isValid(SWITCH_SPEC));
+
+        UUID cancelled = authorizedTransaction();
+        issuerReverses(reversed(cancelled, "RELEASED"));
+        cancel(cancelled).andExpect(status().isOk()).andExpect(openApi().isValid(SWITCH_SPEC));
+        cancel(cancelled).andExpect(status().isOk()).andExpect(openApi().isValid(SWITCH_SPEC));
+
+        UUID unreachable = authorizedTransaction();
+        issuerReverses(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER));
+        cancel(unreachable).andExpect(status().isServiceUnavailable()).andExpect(openApi().isValid(SWITCH_SPEC));
+        issuerCaptures(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER));
+        capture(unreachable, 1250).andExpect(status().isServiceUnavailable()).andExpect(openApi().isValid(SWITCH_SPEC));
+    }
+
+    @Test
     void fault_mode_administration_follows_the_contract() throws Exception {
         mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
                         .contentType(MediaType.APPLICATION_JSON)

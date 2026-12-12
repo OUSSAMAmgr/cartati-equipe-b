@@ -66,6 +66,7 @@ class IssuerStubContractTest {
         UUID reversed = UUID.randomUUID();
         send(post("/api/issuer/reversals", reversed, true, "{\"transactionId\":\"" + reversed + "\","
                 + "\"reason\":\"ISSUER_TIMEOUT\",\"amount\":1250,\"requestedAt\":\"2026-12-12T10:00:05Z\"}"));
+        send(post("/api/issuer/captures", reversed, true, "{\"transactionId\":\"" + reversed + "\",\"amount\":1250}"));
         send(HttpRequest.newBuilder(uri("/api/issuer/authorizations/" + otpTx)).GET()
                 .header("Accept", "application/json").build());
         assertThat(late.get().statusCode()).isEqualTo(200);

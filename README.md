@@ -16,7 +16,7 @@ Ports : switch-service 8083 · token-service 8084
 
 ## Contrats d'API (épinglés)
 Les contrats vivent uniquement dans `cartati-socle/contracts/` ; ce dépôt n'en garde **aucune copie**.
-La version utilisée est épinglée dans `contracts.version` (actuellement `contracts-v1.2.0`).
+La version utilisée est épinglée dans `contracts.version` (actuellement `contracts-v1.3.0`).
 ```bash
 scripts/fetch-contracts.sh            # copie les specs du tag épinglé dans target/contracts/ (non versionné)
 scripts/fetch-contracts.sh contracts-v1.1.0   # essayer une autre version avant de changer l'épinglage
@@ -145,6 +145,17 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
 3. Pas d'accusé après `cartati.switch.reversal.retry-after` (1 min) : `ReversalRetryJob` (toutes les 30 s,
    `FOR UPDATE SKIP LOCKED`, sûr à 2 répliques) republie le reversal (`attempt` + 1) jusqu'à l'accusé.
 
+### Capture et annulation (L13)
+- `POST /api/switch/captures` (SERVICE) : relais de `POST /api/issuer/captures`. Le switch contrôle d'abord son
+  journal (404 inconnue, 409 `TRANSITION_INTERDITE` si pas AUTORISEE, 422 `MONTANT_SUPERIEUR_AUTORISE`) ; déjà
+  capturée du même montant : journal rejoué (`Idempotent-Replayed`) sans rappeler C, autre montant : 409
+  `IDEMPOTENCY_CONFLICT`. Seule la confirmation de C passe le journal à CAPTUREE (+ `payment.status`).
+- `POST /api/switch/authorizations/{id}/cancel` (SERVICE) : reversal `MERCHANT_CANCEL` envoyé à C par la voie HTTP
+  synchrone ; AUTORISEE → ANNULEE (+ `payment.status`), déjà ANNULEE : rejoué, autre statut : 409.
+- Même chaîne de résilience que l'autorisation (Bulkhead → CircuitBreaker → TimeLimiter 5 s, mode panne compris),
+  pas de Retry interne. Refus de C 404/409/422 relayé avec son `code` ; pas de réponse, connexion refusée, circuit
+  ouvert : **503 `BANQUE_INDISPONIBLE`**, journal inchangé, l'opération (idempotente chez C) peut être redemandée.
+
 ### Mode panne (enseignant)
 `POST /api/switch/admin/fault-mode` (rôle **TEACHER** seul ; `GET` aussi ADMIN ; `DELETE` lève tout) :
 `{"issuerId":"BANK_C"|"ALL","mode":"…","delayMs":…,"durationSeconds":…}`. Pannes stockées en base
@@ -156,7 +167,7 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
 | `SLOW_BANK` (`delayMs`) | attente avant l'appel | ≤ 5 s : décision normale, plus lente ; > 5 s : EN_ATTENTE `ISSUER_TIMEOUT` + reversal, la demande n'est jamais partie (pierre tombale chez C) |
 | `BANK_DOWN` | échec « non délivré » sans appel | REFUSEE `BANQUE_INDISPONIBLE`, circuit ouvert après 10 appels (réponse immédiate) |
 | `LOST_RESPONSE` | appel réel, réponse jetée | EN_ATTENTE `ISSUER_TIMEOUT` + reversal : C libère sa provision, paiement ANNULEE |
-| `DUPLICATE_MESSAGE` | autorisation envoyée 2 fois en parallèle (même `Idempotency-Key`) | décision normale, un seul débit chez C (second message rejoué) |
+| `DUPLICATE_MESSAGE` | autorisation, capture, annulation ou remboursement envoyés 2 fois en parallèle (même `Idempotency-Key` ; pas l'OTP) | décision normale, un seul débit chez C (second message rejoué) |
 | `NONE` | lève la panne de l'émetteur | retour à la normale (le circuit se referme après 10 s + 3 appels d'essai) |
 
 ### Anti-fraude

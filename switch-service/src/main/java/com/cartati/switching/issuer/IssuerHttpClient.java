@@ -9,6 +9,8 @@ import java.net.http.HttpConnectTimeoutException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -80,7 +82,8 @@ public class IssuerHttpClient {
                 .header(IDEMPOTENCY_KEY, id.toString())
                 .body(request)
                 .retrieve()
-                .body(IssuerAuthorizationResponse.class));
+                .body(IssuerAuthorizationResponse.class), IssuerAuthorizationResponse::transactionId,
+                r -> r.status() != null);
     }
 
     /** {@code POST /api/issuer/otp/verify}. */
@@ -90,7 +93,32 @@ public class IssuerHttpClient {
                 .header(TransactionContext.HEADER, id.toString())
                 .body(request)
                 .retrieve()
-                .body(IssuerAuthorizationResponse.class));
+                .body(IssuerAuthorizationResponse.class), IssuerAuthorizationResponse::transactionId,
+                r -> r.status() != null);
+    }
+
+    /** {@code POST /api/issuer/captures} (idempotent sur transactionId). */
+    public IssuerCaptureResponse capture(String issuerId, IssuerCaptureRequest request) {
+        UUID id = request.transactionId();
+        return call(issuerId, id, () -> client(issuerId).post().uri("/api/issuer/captures")
+                .header(TransactionContext.HEADER, id.toString())
+                .header(IDEMPOTENCY_KEY, id.toString())
+                .body(request)
+                .retrieve()
+                .body(IssuerCaptureResponse.class), IssuerCaptureResponse::transactionId,
+                r -> r.status() != null && r.capturedAmount() != null);
+    }
+
+    /** {@code POST /api/issuer/reversals}, voie HTTP synchrone (annulation commerçant ; idempotent). */
+    public IssuerReversalResponse reverse(String issuerId, IssuerReversalRequest request) {
+        UUID id = request.transactionId();
+        return call(issuerId, id, () -> client(issuerId).post().uri("/api/issuer/reversals")
+                .header(TransactionContext.HEADER, id.toString())
+                .header(IDEMPOTENCY_KEY, id.toString())
+                .body(request)
+                .retrieve()
+                .body(IssuerReversalResponse.class), IssuerReversalResponse::transactionId,
+                r -> r.status() != null && r.result() != null);
     }
 
     private RestClient client(String issuerId) {
@@ -102,9 +130,9 @@ public class IssuerHttpClient {
         return client;
     }
 
-    private IssuerAuthorizationResponse call(String issuerId, UUID transactionId,
-                                             Supplier<IssuerAuthorizationResponse> exchange) {
-        IssuerAuthorizationResponse response;
+    private static <T> T call(String issuerId, UUID transactionId, Supplier<T> exchange, Function<T, UUID> idOf,
+                              Predicate<T> complete) {
+        T response;
         try {
             response = exchange.get();
         } catch (IssuerCallException e) {
@@ -122,7 +150,7 @@ public class IssuerHttpClient {
             throw new IssuerCallException(IssuerCallException.Kind.NOT_DELIVERED, 0, null,
                     "Émetteur " + issuerId + " injoignable : " + e.getMessage(), e);
         }
-        if (response == null || !transactionId.equals(response.transactionId()) || response.status() == null) {
+        if (response == null || !transactionId.equals(idOf.apply(response)) || !complete.test(response)) {
             throw new IssuerCallException(IssuerCallException.Kind.AMBIGUOUS, 200, null,
                     "Réponse incohérente de " + issuerId, null);
         }
