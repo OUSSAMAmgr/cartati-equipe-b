@@ -1,0 +1,97 @@
+package com.cartati.switching.domain;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import org.junit.jupiter.api.Test;
+
+import com.cartati.commons.transaction.IllegalTransitionException;
+import com.cartati.commons.transaction.RefusalCode;
+import com.cartati.commons.transaction.TransactionStatus;
+
+class SwitchTransactionTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-12T10:00:00Z");
+
+    private static SwitchTransaction pending() {
+        return SwitchTransaction.create(new SwitchTransaction.Request(UUID.randomUUID(), "BANK_A", "M1", null, "MA",
+                Channel.POS, 1250, "MAD", "453210******0010", NOW), "BANK_C", "hash", NOW);
+    }
+
+    @Test
+    void a_new_entry_is_pending_without_reversal() {
+        SwitchTransaction tx = pending();
+        assertThat(tx.getStatus()).isEqualTo(TransactionStatus.EN_ATTENTE);
+        assertThat(tx.getReversalStatus()).isEqualTo(ReversalStatus.NONE);
+        assertThat(tx.getPendingReason()).isNull();
+        assertThat(tx.getRespondedAt()).isNull();
+    }
+
+    @Test
+    void an_explicit_authorization_from_the_issuer_authorizes() {
+        SwitchTransaction tx = pending();
+        tx.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
+        assertThat(tx.getStatus()).isEqualTo(TransactionStatus.AUTORISEE);
+        assertThat(tx.getAuthorizationCode()).isEqualTo("A1B2C3");
+        assertThat(tx.getIssuerLatencyMs()).isEqualTo(42);
+    }
+
+    @Test
+    void an_otp_request_keeps_the_entry_pending_with_otp_required() {
+        SwitchTransaction tx = pending();
+        tx.applyDecision(IssuerDecision.otpRequired(NOW.plusSeconds(300), 3), 10, NOW);
+        assertThat(tx.getStatus()).isEqualTo(TransactionStatus.EN_ATTENTE);
+        assertThat(tx.isAwaitingOtp()).isTrue();
+        assertThat(tx.getOtpAttemptsLeft()).isEqualTo(3);
+    }
+
+    @Test
+    void a_timeout_stays_pending_and_requires_a_reversal_never_authorized() {
+        SwitchTransaction tx = pending();
+        tx.markIssuerTimeout(5000, NOW);
+        assertThat(tx.getStatus()).isEqualTo(TransactionStatus.EN_ATTENTE);
+        assertThat(tx.getPendingReason()).isEqualTo(PendingReason.ISSUER_TIMEOUT);
+        assertThat(tx.getReversalStatus()).isEqualTo(ReversalStatus.PENDING);
+    }
+
+    @Test
+    void an_unavailable_issuer_refuses_with_banque_indisponible() {
+        SwitchTransaction tx = pending();
+        tx.refuseWithoutIssuer(RefusalCode.BANQUE_INDISPONIBLE, 0L, NOW);
+        assertThat(tx.getStatus()).isEqualTo(TransactionStatus.REFUSEE);
+        assertThat(tx.getRefusalCode()).isEqualTo(RefusalCode.BANQUE_INDISPONIBLE);
+    }
+
+    @Test
+    void a_final_entry_cannot_receive_another_decision() {
+        SwitchTransaction tx = pending();
+        tx.applyDecision(IssuerDecision.refused(RefusalCode.SOLDE_INSUFFISANT), 10, NOW);
+        assertThatThrownBy(() -> tx.applyDecision(IssuerDecision.authorized("A1B2C3"), 10, NOW))
+                .isInstanceOf(IllegalTransitionException.class);
+        assertThatThrownBy(() -> tx.markIssuerTimeout(10, NOW)).isInstanceOf(IllegalTransitionException.class);
+        assertThatThrownBy(() -> tx.applyDecision(IssuerDecision.otpRequired(NOW, 3), 10, NOW))
+                .isInstanceOf(IllegalTransitionException.class);
+    }
+
+    @Test
+    void a_same_request_is_recognised_by_its_fingerprint() {
+        SwitchTransaction tx = pending();
+        assertThat(tx.isSameRequest("hash")).isTrue();
+        assertThat(tx.isSameRequest("other")).isFalse();
+    }
+
+    @Test
+    void an_issuer_decision_must_be_consistent() {
+        assertThatThrownBy(() -> new IssuerDecision(TransactionStatus.REFUSEE, null, null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IssuerDecision(TransactionStatus.AUTORISEE, null, null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IssuerDecision(TransactionStatus.EN_ATTENTE, null, PendingReason.ISSUER_TIMEOUT,
+                null, null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IssuerDecision(TransactionStatus.CAPTUREE, null, null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}
