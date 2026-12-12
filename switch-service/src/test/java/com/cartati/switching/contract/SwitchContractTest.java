@@ -160,6 +160,24 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
     }
 
     @Test
+    void refunds_follow_the_contract() throws Exception {
+        UUID tx = capturedTransaction();
+        UUID refundId = UUID.randomUUID();
+        issuerRefunds(refundId, refunded(refundId, tx, 250, 250, "CAPTUREE"));
+        refund(refundId, tx, 250).andExpect(status().isOk()).andExpect(openApi().isValid(SWITCH_SPEC));
+        refund(refundId, tx, 250).andExpect(status().isOk()).andExpect(openApi().isValid(SWITCH_SPEC));
+        refund(refundId, tx, 300).andExpect(status().isConflict()).andExpect(openApi().isValid(SWITCH_SPEC));
+        UUID excessive = UUID.randomUUID();
+        issuerRefunds(excessive, problem(422, "REMBOURSEMENT_EXCESSIF"));
+        refund(excessive, tx, 1100).andExpect(status().isUnprocessableEntity()).andExpect(openApi().isValid(SWITCH_SPEC));
+        UUID unreachable = UUID.randomUUID();
+        issuerRefunds(unreachable, aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER));
+        refund(unreachable, tx, 100).andExpect(status().isServiceUnavailable()).andExpect(openApi().isValid(SWITCH_SPEC));
+        refund(UUID.randomUUID(), UUID.randomUUID(), 100).andExpect(status().isNotFound())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+    }
+
+    @Test
     void fault_mode_administration_follows_the_contract() throws Exception {
         mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
                         .contentType(MediaType.APPLICATION_JSON)
