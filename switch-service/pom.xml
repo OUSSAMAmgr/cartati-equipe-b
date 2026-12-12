@@ -113,6 +113,13 @@
             <version>${wiremock.version}</version>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <!-- Tests de contrat : réponses du switch validées contre switch.yaml, requêtes envoyées à l'émetteur
+                 et stubs de l'émetteur validés contre issuer.yaml (specs épinglées, target/contracts/) -->
+            <groupId>com.atlassian.oai</groupId>
+            <artifactId>swagger-request-validator-mockmvc</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
