@@ -116,7 +116,7 @@ Bulkhead (50 appels simultanés) ─► CircuitBreaker ─► TimeLimiter 5 s �
 | Ce qui arrive | Réponse à l'acquéreur | Journal |
 |---|---|---|
 | Décision de l'émetteur | AUTORISEE / REFUSEE / EN_ATTENTE `OTP_REQUIRED` | idem |
-| Pas de réponse en 5 s, connexion coupée, réponse incohérente, 409 | EN_ATTENTE `ISSUER_TIMEOUT` (≤ 5 s) | `reversalStatus: PENDING` (reversal envoyé au lot L10) |
+| Pas de réponse en 5 s, connexion coupée, réponse incohérente, 409 | EN_ATTENTE `ISSUER_TIMEOUT` (≤ 5 s) | `reversalStatus: PENDING` + reversal publié (voir ci-dessous) |
 | Circuit ouvert, bulkhead plein, connexion refusée, 5xx | REFUSEE `BANQUE_INDISPONIBLE`, immédiat | idem |
 | 404 `CARTE_INCONNUE` (PAN inconnu dans un BIN connu) | REFUSEE `FRAUDE_SUSPECTEE` | idem |
 
@@ -134,6 +134,16 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
   Compose : `SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:19092`.
 - Tests : sans Kafka par défaut (relais coupé, événements lus dans `outbox_events` et validés contre
   `events.yaml`) ; `KafkaIntegrationTest` démarre un vrai Kafka (Testcontainers, `apache/kafka:3.9.1`).
+
+### Reversal automatique (timeout B→C)
+1. Pas de réponse de l'émetteur en 5 s (ou réponse ambiguë) : journal EN_ATTENTE `ISSUER_TIMEOUT`,
+   `reversalStatus: PENDING`, et **dans la même transaction** un `PaymentReversalRequested` sur
+   `payment.reversal` (outbox). Jamais de nouvel appel d'autorisation, donc jamais de second débit.
+2. L'émetteur libère la provision (ou pose une pierre tombale) et publie son accusé sur `payment.status`
+   (`source: ISSUER`). `IssuerStatusListener` (idempotent par `eventId`) passe le journal à ANNULEE (ou REFUSEE
+   si l'émetteur avait refusé), `reversalStatus: ACKNOWLEDGED`, et publie le nouveau statut pour l'acquéreur.
+3. Pas d'accusé après `cartati.switch.reversal.retry-after` (1 min) : `ReversalRetryJob` (toutes les 30 s,
+   `FOR UPDATE SKIP LOCKED`, sûr à 2 répliques) republie le reversal (`attempt` + 1) jusqu'à l'accusé.
 
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
