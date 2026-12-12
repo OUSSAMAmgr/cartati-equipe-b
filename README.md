@@ -16,13 +16,14 @@ Ports : switch-service 8083 · token-service 8084
 
 ## Contrats d'API (épinglés)
 Les contrats vivent uniquement dans `cartati-socle/contracts/` ; ce dépôt n'en garde **aucune copie**.
-La version utilisée est épinglée dans `contracts.version` (actuellement `contracts-v1.1.0`).
+La version utilisée est épinglée dans `contracts.version` (actuellement `contracts-v1.2.0`).
 ```bash
 scripts/fetch-contracts.sh            # copie les specs du tag épinglé dans target/contracts/ (non versionné)
 scripts/fetch-contracts.sh contracts-v1.1.0   # essayer une autre version avant de changer l'épinglage
 ```
 - Source : `../cartati-socle` (ou `CARTATI_SOCLE_DIR`) ; en CI, `CARTATI_SOCLE_GIT` (URL du dépôt).
-- Ce dépôt **fournit** `switch.yaml`, `token.yaml` et **consomme** `issuer.yaml` (appels B→C).
+- Ce dépôt **fournit** `switch.yaml`, `token.yaml` et **consomme** `issuer.yaml` (appels B→C) ; il publie et lit
+  les messages Kafka de `events.yaml` (`payment.reversal`, `payment.status`).
 - Changer un contrat = Pull Request sur `cartati-socle` + nouveau tag, puis mise à jour de `contracts.version`.
 - `mvn verify` (lancé à la racine) récupère lui-même les specs du tag épinglé (profil Maven `fetch-contracts`,
   `-Dcontracts.fetch.skip=true` pour s'en passer).
@@ -123,6 +124,16 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
 → FERMÉ ou de nouveau OUVERT. Un refus 4xx n'est pas un échec. Pas d'indicateur de santé sur les circuits
 (un émetteur en panne ne rend pas le switch « unhealthy »). Métriques : `/actuator/prometheus`
 (`resilience4j_circuitbreaker_state`...). Pas de Retry : l'incertitude est levée par le reversal.
+
+### Événements Kafka (contrat `events.yaml`)
+- Outbox transactionnelle de `cartati-commons` (tables `outbox_events`, `processed_events`, migration V3) :
+  chaque changement du journal (décision, timeout, refus) écrit un `PaymentStatusChanged` (`source: SWITCH`) sur
+  `payment.status` **dans la même transaction** ; le relais le publie ensuite (`acks=all`, idempotent). Kafka
+  arrêté : le paiement fonctionne, les événements attendent en base. Un doublon rejoué ne publie rien.
+- Topics créés au démarrage avec leur `.DLT` (`KafkaTopicsConfig`). Local : Kafka du socle (`localhost:9092`) ;
+  Compose : `SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:19092`.
+- Tests : sans Kafka par défaut (relais coupé, événements lus dans `outbox_events` et validés contre
+  `events.yaml`) ; `KafkaIntegrationTest` démarre un vrai Kafka (Testcontainers, `apache/kafka:3.9.1`).
 
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
