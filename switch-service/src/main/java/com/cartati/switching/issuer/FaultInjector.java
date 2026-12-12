@@ -34,7 +34,7 @@ import com.cartati.switching.fault.FaultModeService.ActiveFault;
 public class FaultInjector {
 
     /** Appel vers l'émetteur concerné par une panne. */
-    public enum Operation { AUTHORIZE, VERIFY_OTP }
+    public enum Operation { AUTHORIZE, VERIFY_OTP, CAPTURE, REVERSE, REFUND }
 
     private static final Logger log = LoggerFactory.getLogger(FaultInjector.class);
 
@@ -46,8 +46,7 @@ public class FaultInjector {
         this.executor = executor;
     }
 
-    public Callable<IssuerAuthorizationResponse> inject(String issuerId, Operation operation,
-                                                        Callable<IssuerAuthorizationResponse> call) {
+    public <T> Callable<T> inject(String issuerId, Operation operation, Callable<T> call) {
         Optional<ActiveFault> active = faults.activeFor(issuerId);
         if (active.isEmpty()) {
             return call;
@@ -65,16 +64,16 @@ public class FaultInjector {
                         "Mode panne BANK_DOWN : " + issuerId + " injoignable", null);
             };
             case LOST_RESPONSE -> () -> lostResponse(issuerId, call);
-            case DUPLICATE_MESSAGE -> operation == Operation.AUTHORIZE ? () -> duplicated(issuerId, call) : call;
+            // Pas sur l'OTP : le doublon consommerait un essai du porteur
+            case DUPLICATE_MESSAGE -> operation == Operation.VERIFY_OTP ? call : () -> duplicated(issuerId, call);
             case NONE -> call;
         };
     }
 
-    private static IssuerAuthorizationResponse lostResponse(String issuerId,
-                                                           Callable<IssuerAuthorizationResponse> call) throws Exception {
+    private static <T> T lostResponse(String issuerId, Callable<T> call) throws Exception {
         String outcome;
         try {
-            outcome = String.valueOf(call.call().status());
+            outcome = String.valueOf(call.call());
         } catch (IssuerCallException e) {
             if (e.kind() == IssuerCallException.Kind.NOT_DELIVERED) {
                 throw e; // jamais arrivée chez l'émetteur : rien à perdre
@@ -86,21 +85,24 @@ public class FaultInjector {
                 "Mode panne LOST_RESPONSE : réponse de " + issuerId + " perdue", null);
     }
 
-    private IssuerAuthorizationResponse duplicated(String issuerId, Callable<IssuerAuthorizationResponse> call)
-            throws Exception {
-        Future<IssuerAuthorizationResponse> copy = executor.submit(withMdc(call));
+    private <T> T duplicated(String issuerId, Callable<T> call) throws Exception {
+        Future<T> copy = executor.submit(withMdc(call));
         log.warn("Mode panne DUPLICATE_MESSAGE : demande envoyée deux fois à {}", issuerId);
-        IssuerAuthorizationResponse first = call.call();
+        T first = call.call();
         try {
-            IssuerAuthorizationResponse second = copy.get();
-            boolean same = first.status() == second.status()
-                    && Objects.equals(first.authorizationCode(), second.authorizationCode())
-                    && first.refusalCode() == second.refusalCode();
-            if (same) {
-                log.info("Mode panne DUPLICATE_MESSAGE : même décision rejouée par {} ({})", issuerId, first.status());
+            T second = copy.get();
+            if (first instanceof IssuerAuthorizationResponse a && second instanceof IssuerAuthorizationResponse b) {
+                boolean same = a.status() == b.status() && Objects.equals(a.authorizationCode(), b.authorizationCode())
+                        && a.refusalCode() == b.refusalCode();
+                if (same) {
+                    log.info("Mode panne DUPLICATE_MESSAGE : même décision rejouée par {} ({})", issuerId, a.status());
+                } else {
+                    log.error("Mode panne DUPLICATE_MESSAGE : {} a répondu deux décisions différentes ({} / {})",
+                            issuerId, a.status(), b.status());
+                }
             } else {
-                log.error("Mode panne DUPLICATE_MESSAGE : {} a répondu deux décisions différentes ({} / {})",
-                        issuerId, first.status(), second.status());
+                // Capture, annulation, remboursement : l'émetteur traite le doublon comme un rejeu (sans 2e effet)
+                log.info("Mode panne DUPLICATE_MESSAGE : doublon traité par {} ({})", issuerId, second);
             }
         } catch (ExecutionException e) {
             // Le doublon a échoué (ex. 409 si C le voit comme concurrent) : la première réponse reste valable

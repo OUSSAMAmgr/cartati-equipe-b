@@ -17,8 +17,10 @@ import com.cartati.commons.web.TransactionContext;
 import com.cartati.switching.dto.AuthorizationRequest;
 import com.cartati.switching.dto.AuthorizationResponse;
 import com.cartati.switching.dto.OtpSubmission;
+import com.cartati.switching.dto.TransactionView;
 import com.cartati.switching.mapper.TransactionMapper;
 import com.cartati.switching.service.AuthorizationService;
+import com.cartati.switching.service.CancellationService;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -33,9 +35,12 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 public class AuthorizationController {
 
     private final AuthorizationService authorizationService;
+    private final CancellationService cancellationService;
 
-    public AuthorizationController(AuthorizationService authorizationService) {
+    public AuthorizationController(AuthorizationService authorizationService,
+                                   CancellationService cancellationService) {
         this.authorizationService = authorizationService;
+        this.cancellationService = cancellationService;
     }
 
     @PostMapping
@@ -66,6 +71,20 @@ public class AuthorizationController {
         try (TransactionContext.Scope ignored = TransactionContext.open(transactionId)) {
             return TransactionIds.respond(TransactionMapper.toAuthorizationResponse(
                     authorizationService.submitOtp(transactionId, submission.otp())), false, transactionId);
+        }
+    }
+
+    @PostMapping("/{transactionId}/cancel")
+    @PreAuthorize("hasRole('SERVICE')")
+    @Operation(summary = "Annuler une autorisation non capturée (reversal MERCHANT_CANCEL vers l'émetteur)")
+    public ResponseEntity<TransactionView> cancel(
+            @PathVariable UUID transactionId,
+            @RequestHeader(value = TransactionContext.HEADER, required = false) String transactionIdHeader) {
+        TransactionIds.requireSame(transactionIdHeader, TransactionContext.HEADER, transactionId);
+        try (TransactionContext.Scope ignored = TransactionContext.open(transactionId)) {
+            AuthorizationService.Result result = cancellationService.cancel(transactionId);
+            return TransactionIds.respond(TransactionMapper.toView(result.transaction()), result.replayed(),
+                    transactionId);
         }
     }
 }
