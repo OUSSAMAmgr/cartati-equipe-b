@@ -149,6 +149,39 @@ public abstract class IssuerStubIntegrationTest extends PostgresIntegrationTest 
                         + "\",\"status\":\"ANNULEE\",\"processedAt\":\"2026-12-12T11:00:00Z\"}");
     }
 
+    /** Transaction capturée de 1250 centimes. */
+    protected UUID capturedTransaction() throws Exception {
+        UUID transactionId = authorizedTransaction();
+        issuerCaptures(captured(transactionId, 1250));
+        capture(transactionId, 1250);
+        ISSUER.resetRequests();
+        return transactionId;
+    }
+
+    protected ResultActions refund(UUID refundId, UUID transactionId, long amount) throws Exception {
+        return mvc.perform(post("/api/switch/refunds").with(TestJwt.acquirer())
+                .header("X-Transaction-Id", transactionId.toString())
+                .header("Idempotency-Key", refundId.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"refundId\":\"" + refundId + "\",\"transactionId\":\"" + transactionId
+                        + "\",\"amount\":" + amount + "}"));
+    }
+
+    /** Réponse de l'émetteur au remboursement {@code refundId}. */
+    protected static void issuerRefunds(UUID refundId, ResponseDefinitionBuilder response) {
+        ISSUER.stubFor(WireMock.post(urlEqualTo("/api/issuer/refunds"))
+                .withRequestBody(matchingJsonPath("$.refundId", equalTo(refundId.toString())))
+                .willReturn(response));
+    }
+
+    protected static ResponseDefinitionBuilder refunded(UUID refundId, UUID transactionId, long amount, long total,
+                                                        String status) {
+        return aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                .withBody("{\"refundId\":\"" + refundId + "\",\"transactionId\":\"" + transactionId + "\",\"amount\":"
+                        + amount + ",\"refundedTotal\":" + total + ",\"status\":\"" + status
+                        + "\",\"creditedAccount\":\"CARD_ACCOUNT\",\"refundedAt\":\"2026-12-12T12:00:00Z\"}");
+    }
+
     protected static ResponseDefinitionBuilder problem(int status, String code) {
         return aResponse().withStatus(status).withHeader("Content-Type", "application/problem+json")
                 .withBody("{\"status\":" + status + ",\"code\":\"" + code + "\"}");

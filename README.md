@@ -152,6 +152,12 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
   `IDEMPOTENCY_CONFLICT`. Seule la confirmation de C passe le journal à CAPTUREE (+ `payment.status`).
 - `POST /api/switch/authorizations/{id}/cancel` (SERVICE) : reversal `MERCHANT_CANCEL` envoyé à C par la voie HTTP
   synchrone ; AUTORISEE → ANNULEE (+ `payment.status`), déjà ANNULEE : rejoué, autre statut : 409.
+- `POST /api/switch/refunds` (SERVICE, `Idempotency-Key` = `refundId`) : entrée CAPTUREE ou REMBOURSEE exigée (409),
+  montant > capturé → 422 `REMBOURSEMENT_EXCESSIF` sans appel ; sinon relais de `POST /api/issuer/refunds`, qui
+  fait foi (somme ≤ capturé sous son verrou). La confirmation est inscrite dans `refunds` (V6, une ligne par
+  `refundId`, base de la compensation L14) et reportée sur le journal : cumul = `refundedTotal` de C (jamais en
+  baisse), REMBOURSEE s'il l'annonce (+ `payment.status`). `refundId` déjà confirmé : rejoué sans rappeler C,
+  autre montant ou autre transaction : 409. Conflit de version entre remboursements simultanés : réessai.
 - Même chaîne de résilience que l'autorisation (Bulkhead → CircuitBreaker → TimeLimiter 5 s, mode panne compris),
   pas de Retry interne. Refus de C 404/409/422 relayé avec son `code` ; pas de réponse, connexion refusée, circuit
   ouvert : **503 `BANQUE_INDISPONIBLE`**, journal inchangé, l'opération (idempotente chez C) peut être redemandée.
