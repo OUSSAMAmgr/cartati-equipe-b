@@ -62,7 +62,7 @@ public class TransactionJournal {
     }
 
     @Transactional
-    public SwitchTransaction recordIssuerUnavailable(UUID transactionId, Long latencyMs) {
+    public SwitchTransaction recordIssuerUnavailable(UUID transactionId, long latencyMs) {
         SwitchTransaction tx = get(transactionId);
         tx.refuseWithoutIssuer(RefusalCode.BANQUE_INDISPONIBLE, latencyMs, clock.instant());
         return tx;

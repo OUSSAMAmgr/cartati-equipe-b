@@ -2,3 +2,17 @@
 eureka:
   client:
     enabled: false
+
+# Circuit rapide à ouvrir et qui reste ouvert pendant un test (remis à zéro avant chaque test d'émetteur)
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 4
+        minimum-number-of-calls: 4
+        wait-duration-in-open-state: 60s
+        automatic-transition-from-open-to-half-open-enabled: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: 2
