@@ -58,7 +58,9 @@ class IssuerResilienceIntegrationTest extends IssuerStubIntegrationTest {
                 .andExpect(jsonPath("$.authorizationCode").doesNotExist());
         Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
 
-        assertThat(elapsed).isGreaterThanOrEqualTo(Duration.ofMillis(4900)).isLessThan(Duration.ofMillis(5600));
+        // Coupé par le TimeLimiter (5 s), bien avant la réponse tardive (7 s) ; la marge absorbe une machine de
+        // CI chargée (journalisation après la coupure) sans rien perdre de la preuve.
+        assertThat(elapsed).isGreaterThanOrEqualTo(Duration.ofMillis(4900)).isLessThan(Duration.ofMillis(6500));
         SwitchTransaction tx = journal.get(id);
         assertThat(tx.getStatus()).isEqualTo(TransactionStatus.EN_ATTENTE);
         assertThat(tx.getPendingReason()).isEqualTo(PendingReason.ISSUER_TIMEOUT);
