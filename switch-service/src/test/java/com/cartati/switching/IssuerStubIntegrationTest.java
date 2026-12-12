@@ -21,6 +21,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import com.cartati.switching.domain.BinRange;
 import com.cartati.switching.dto.AuthorizationRequest;
+import com.cartati.switching.fault.FaultModeService;
 import com.cartati.switching.repository.BinRangeRepository;
 import com.cartati.switching.support.TestJwt;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,7 +34,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 
 /**
  * Tests avec un émetteur simulé : BANK_C = WireMock (réponses, lenteur, pannes choisies par test) ;
- * BANK_DOWN (BIN 777777) = port fermé, connexion refusée. Circuits remis à zéro avant chaque test.
+ * BANK_DOWN (BIN 777777) = port fermé, connexion refusée. Circuits remis à zéro et pannes levées avant chaque test.
  */
 public abstract class IssuerStubIntegrationTest extends PostgresIntegrationTest {
 
@@ -65,9 +66,13 @@ public abstract class IssuerStubIntegrationTest extends PostgresIntegrationTest 
     @Autowired
     private StringRedisTemplate redis;
 
+    @Autowired
+    protected FaultModeService faultModes;
+
     @BeforeEach
     void resetIssuers() {
         ISSUER.resetAll();
+        faultModes.clear("test");
         circuitBreakers.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
         if (binRanges.findIssuerIdForBin(777777).isEmpty()) {
             binRanges.save(BinRange.create(777777, 777777, "BANK_DOWN", Instant.now()));

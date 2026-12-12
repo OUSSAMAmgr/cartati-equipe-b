@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param issuerConnectTimeout délai d'ouverture de la connexion vers un émetteur
  * @param issuers              émetteurs connus, par identifiant (celui de la table bin_ranges, ex. BANK_C)
  * @param reversal             relance des reversals restés sans accusé de l'émetteur
+ * @param faultRefresh         fraîcheur des pannes lues en base par chaque réplique (mode panne, lot L11)
  */
 @ConfigurationProperties("cartati.switch")
 public record SwitchProperties(
@@ -21,7 +22,8 @@ public record SwitchProperties(
         @DefaultValue("PT5S") Duration issuerTimeout,
         @DefaultValue("PT1S") Duration issuerConnectTimeout,
         Map<String, Issuer> issuers,
-        @DefaultValue Reversal reversal
+        @DefaultValue Reversal reversal,
+        @DefaultValue("PT1S") Duration faultRefresh
 ) {
 
     public SwitchProperties {

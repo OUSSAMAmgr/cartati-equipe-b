@@ -37,6 +37,8 @@ import io.github.resilience4j.timelimiter.TimeLimiterRegistry;
  *       s'ils réussissent. Un refus 4xx n'est pas un échec (l'émetteur répond).</li>
  *   <li>TimeLimiter : borne dure du budget B→C, quel que soit l'endroit où l'appel bloque (jeton, DNS, lecture).</li>
  * </ul>
+ * Le mode panne de l'enseignant ({@link FaultInjector}) s'insère entre le TimeLimiter et le RestClient.
+ * <p>
  * Pas de Retry : dans un budget de 5 s, rejouer ne ferait que retarder la réponse ; l'incertitude est levée par
  * EN_ATTENTE + reversal (lot L10).
  */
@@ -46,17 +48,19 @@ public class ResilientIssuerGateway {
     private static final Logger log = LoggerFactory.getLogger(ResilientIssuerGateway.class);
 
     private final IssuerHttpClient client;
+    private final FaultInjector faults;
     private final CircuitBreakerRegistry circuitBreakers;
     private final BulkheadRegistry bulkheads;
     private final TimeLimiterRegistry timeLimiters;
     private final TimeLimiterConfig timeLimiterConfig;
     private final ExecutorService executor;
 
-    public ResilientIssuerGateway(IssuerHttpClient client, CircuitBreakerRegistry circuitBreakers,
+    public ResilientIssuerGateway(IssuerHttpClient client, FaultInjector faults, CircuitBreakerRegistry circuitBreakers,
                                   BulkheadRegistry bulkheads, TimeLimiterRegistry timeLimiters,
                                   SwitchProperties properties,
                                   @Qualifier("issuerCallExecutor") ExecutorService executor) {
         this.client = client;
+        this.faults = faults;
         this.circuitBreakers = circuitBreakers;
         this.bulkheads = bulkheads;
         this.timeLimiters = timeLimiters;
@@ -68,11 +72,11 @@ public class ResilientIssuerGateway {
     }
 
     public IssuerOutcome authorize(String issuerId, IssuerAuthorizationRequest request) {
-        return execute(issuerId, () -> client.authorize(issuerId, request));
+        return execute(issuerId, FaultInjector.Operation.AUTHORIZE, () -> client.authorize(issuerId, request));
     }
 
     public IssuerOutcome verifyOtp(String issuerId, OtpVerifyRequest request) {
-        return execute(issuerId, () -> client.verifyOtp(issuerId, request));
+        return execute(issuerId, FaultInjector.Operation.VERIFY_OTP, () -> client.verifyOtp(issuerId, request));
     }
 
     /** État du circuit d'un émetteur (console du switch, tests). */
@@ -80,7 +84,8 @@ public class ResilientIssuerGateway {
         return circuitBreakers.circuitBreaker(issuerId).getState();
     }
 
-    private IssuerOutcome execute(String issuerId, Callable<IssuerAuthorizationResponse> call) {
+    private IssuerOutcome execute(String issuerId, FaultInjector.Operation operation,
+                                  Callable<IssuerAuthorizationResponse> call) {
         if (!client.knows(issuerId)) {
             return new IssuerOutcome.Unavailable("émetteur non configuré : " + issuerId);
         }
@@ -88,7 +93,8 @@ public class ResilientIssuerGateway {
         Bulkhead bulkhead = bulkheads.bulkhead(issuerId);
         TimeLimiter timeLimiter = timeLimiters.timeLimiter(issuerId, timeLimiterConfig);
 
-        Callable<IssuerAuthorizationResponse> inContext = withCallerMdc(call);
+        // Mode panne (L11) au plus près de l'appel : la résilience réagit à la panne simulée comme à la vraie
+        Callable<IssuerAuthorizationResponse> inContext = withCallerMdc(faults.inject(issuerId, operation, call));
         Callable<IssuerAuthorizationResponse> timed =
                 TimeLimiter.decorateFutureSupplier(timeLimiter, () -> executor.submit(inContext));
         Callable<IssuerAuthorizationResponse> guarded =

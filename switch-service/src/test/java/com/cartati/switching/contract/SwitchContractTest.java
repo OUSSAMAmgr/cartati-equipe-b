@@ -3,6 +3,7 @@ package com.cartati.switching.contract;
 import static com.atlassian.oai.validator.mockmvc.OpenApiValidationMatchers.openApi;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -132,6 +133,41 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
                         .content("{\"otp\":\"123456\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("AUTORISEE"))
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+    }
+
+    @Test
+    void fault_mode_administration_follows_the_contract() throws Exception {
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\",\"delayMs\":200,\"durationSeconds\":60}"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issuerId\":\"ALL\",\"mode\":\"NONE\"}"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issuerId\":\"BANK_C\",\"mode\":\"BANK_DOWN\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"issuerId\":\"BANK_C\",\"mode\":\"LOST_RESPONSE\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/switch/admin/fault-mode").with(TestJwt.user("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].mode").value("LOST_RESPONSE"))
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(delete("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER")))
+                .andExpect(status().isNoContent())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
     }
 }

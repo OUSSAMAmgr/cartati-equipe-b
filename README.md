@@ -145,6 +145,20 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
 3. Pas d'accusé après `cartati.switch.reversal.retry-after` (1 min) : `ReversalRetryJob` (toutes les 30 s,
    `FOR UPDATE SKIP LOCKED`, sûr à 2 répliques) republie le reversal (`attempt` + 1) jusqu'à l'accusé.
 
+### Mode panne (enseignant)
+`POST /api/switch/admin/fault-mode` (rôle **TEACHER** seul ; `GET` aussi ADMIN ; `DELETE` lève tout) :
+`{"issuerId":"BANK_C"|"ALL","mode":"…","delayMs":…,"durationSeconds":…}`. Pannes stockées en base
+(`fault_modes`, partagées par les répliques, relues au plus toutes les secondes), injectées par `FaultInjector`
+**sous** le TimeLimiter et le CircuitBreaker : c'est le vrai code de résilience qui réagit.
+
+| Mode | Simulation | Comportement attendu |
+|---|---|---|
+| `SLOW_BANK` (`delayMs`) | attente avant l'appel | ≤ 5 s : décision normale, plus lente ; > 5 s : EN_ATTENTE `ISSUER_TIMEOUT` + reversal, la demande n'est jamais partie (pierre tombale chez C) |
+| `BANK_DOWN` | échec « non délivré » sans appel | REFUSEE `BANQUE_INDISPONIBLE`, circuit ouvert après 10 appels (réponse immédiate) |
+| `LOST_RESPONSE` | appel réel, réponse jetée | EN_ATTENTE `ISSUER_TIMEOUT` + reversal : C libère sa provision, paiement ANNULEE |
+| `DUPLICATE_MESSAGE` | autorisation envoyée 2 fois en parallèle (même `Idempotency-Key`) | décision normale, un seul débit chez C (second message rejoué) |
+| `NONE` | lève la panne de l'émetteur | retour à la normale (le circuit se referme après 10 s + 3 appels d'essai) |
+
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
 (`CARTATI_SECURITY_JWT_JWKSETURI`, défaut `http://localhost:8080/.well-known/jwks.json` via la gateway).
