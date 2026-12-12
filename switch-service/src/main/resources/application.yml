@@ -75,6 +75,17 @@ cartati:
     issuers:
       BANK_C:
         base-url: ${ISSUER_URL:lb://issuer-service}
+    # Anti-fraude (lot L11) : refus FRAUDE_SUSPECTEE avant l'émetteur. Compteurs Redis par empreinte HMAC de la
+    # carte (clé SWITCH_CARD_HASH_KEY obligatoire, base64 32 octets : jamais de PAN dans Redis).
+    fraud:
+      card-hash-key: ${SWITCH_CARD_HASH_KEY:}
+      # Vélocité : au plus 20 demandes par carte et par minute (chaque tentative compte)
+      velocity-max: 20
+      velocity-window: PT1M
+      # Montant inhabituel : au-delà de 10 000,00 MAD (centimes)
+      unusual-amount: 1000000
+      # Pays incohérent : une carte vue dans un pays ne paie pas dans un autre pendant 1 h
+      country-window: PT1H
 
 # Résilience par émetteur (une instance par identifiant d'émetteur, config « default »). Le TimeLimiter est
 # construit depuis cartati.switch.issuer-timeout. Pas d'indicateur de santé : un circuit ouvert vers un
