@@ -1,6 +1,9 @@
 package com.cartati.switching.service;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -8,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.cartati.commons.transaction.RefusalCode;
+import com.cartati.commons.transaction.TransactionStatus;
 import com.cartati.switching.domain.IssuerDecision;
 import com.cartati.switching.domain.SwitchTransaction;
 import com.cartati.switching.event.SwitchEvents;
@@ -62,7 +66,10 @@ public class TransactionJournal {
     public SwitchTransaction recordIssuerTimeout(UUID transactionId, long latencyMs) {
         SwitchTransaction tx = get(transactionId);
         tx.markIssuerTimeout(latencyMs, clock.instant());
-        return published(tx);
+        published(tx);
+        // Même transaction que le timeout : un reversal part forcément, même si le switch s'arrête juste après
+        events.reversalRequested(tx);
+        return tx;
     }
 
     @Transactional
@@ -70,6 +77,36 @@ public class TransactionJournal {
         SwitchTransaction tx = get(transactionId);
         tx.refuseWithoutIssuer(RefusalCode.BANQUE_INDISPONIBLE, latencyMs, clock.instant());
         return published(tx);
+    }
+
+    /**
+     * Accusé du reversal par l'émetteur. Entrée encore EN_ATTENTE : elle prend l'état final de l'émetteur
+     * (ANNULEE ou REFUSEE) et l'acquéreur en est informé. Transaction inconnue du journal : ignorée.
+     */
+    @Transactional
+    public Optional<SwitchTransaction> acknowledgeReversal(UUID transactionId, TransactionStatus issuerStatus,
+                                                          RefusalCode issuerRefusal) {
+        Optional<SwitchTransaction> found = repository.findById(transactionId);
+        found.ifPresent(tx -> {
+            if (tx.acknowledgeReversal(issuerStatus, issuerRefusal, clock.instant())) {
+                published(tx);
+            }
+        });
+        return found;
+    }
+
+    /** Republie les reversals restés sans accusé depuis {@code retryAfter}. @return nombre de relances */
+    @Transactional
+    public int retryUnacknowledgedReversals(Duration retryAfter, int limit) {
+        Instant now = clock.instant();
+        List<UUID> ids = repository.lockReversalsAwaitingAcknowledgement(now.minus(retryAfter), limit);
+        for (UUID id : ids) {
+            SwitchTransaction tx = get(id);
+            tx.retryReversal(now);
+            repository.flush();
+            events.reversalRequested(tx);
+        }
+        return ids.size();
     }
 
     /**
