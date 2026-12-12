@@ -13,17 +13,33 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param issuerTimeout        budget B→C du contrat (5 s) : TimeLimiter ET timeout de lecture du RestClient
  * @param issuerConnectTimeout délai d'ouverture de la connexion vers un émetteur
  * @param issuers              émetteurs connus, par identifiant (celui de la table bin_ranges, ex. BANK_C)
+ * @param reversal             relance des reversals restés sans accusé de l'émetteur
  */
 @ConfigurationProperties("cartati.switch")
 public record SwitchProperties(
         @DefaultValue("PT10M") Duration binCacheTtl,
         @DefaultValue("PT5S") Duration issuerTimeout,
         @DefaultValue("PT1S") Duration issuerConnectTimeout,
-        Map<String, Issuer> issuers
+        Map<String, Issuer> issuers,
+        @DefaultValue Reversal reversal
 ) {
 
     public SwitchProperties {
         issuers = issuers == null ? Map.of() : Map.copyOf(issuers);
+    }
+
+    /**
+     * @param retryEnabled faux : pas de relance automatique (tests)
+     * @param retryAfter   un reversal sans accusé depuis ce délai est republié (nouvel eventId, attempt + 1)
+     * @param checkEvery   fréquence de la recherche des reversals sans accusé
+     * @param batchSize    reversals republiés au plus par passage
+     */
+    public record Reversal(
+            @DefaultValue("true") boolean retryEnabled,
+            @DefaultValue("PT1M") Duration retryAfter,
+            @DefaultValue("PT30S") Duration checkEvery,
+            @DefaultValue("50") int batchSize
+    ) {
     }
 
     /**

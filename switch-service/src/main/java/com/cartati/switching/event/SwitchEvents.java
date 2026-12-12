@@ -26,4 +26,10 @@ public class SwitchEvents {
     public void statusChanged(SwitchTransaction tx) {
         outbox.enqueue(CartatiTopics.PAYMENT_STATUS, PaymentStatusChanged.of(tx));
     }
+
+    /** Reversal à envoyer à l'émetteur (premier envoi au timeout, puis relances faute d'accusé). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reversalRequested(SwitchTransaction tx) {
+        outbox.enqueue(CartatiTopics.PAYMENT_REVERSAL, PaymentReversalRequested.of(tx));
+    }
 }

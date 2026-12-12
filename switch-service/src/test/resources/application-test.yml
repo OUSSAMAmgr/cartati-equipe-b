@@ -15,6 +15,10 @@ cartati:
   kafka:
     outbox:
       relay-enabled: false
+  # Relance des reversals appelée explicitement par les tests (TransactionJournal.retryUnacknowledgedReversals)
+  switch:
+    reversal:
+      retry-enabled: false
 
 # Circuit rapide à ouvrir et qui reste ouvert pendant un test (remis à zéro avant chaque test d'émetteur)
 resilience4j:
