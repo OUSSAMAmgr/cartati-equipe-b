@@ -159,6 +159,20 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
 | `DUPLICATE_MESSAGE` | autorisation envoyée 2 fois en parallèle (même `Idempotency-Key`) | décision normale, un seul débit chez C (second message rejoué) |
 | `NONE` | lève la panne de l'émetteur | retour à la normale (le circuit se referme après 10 s + 3 appels d'essai) |
 
+### Anti-fraude
+Évaluée sur chaque nouvelle demande (pas sur un doublon rejoué), après le journal et avant l'émetteur : une
+règle déclenchée → REFUSEE `FRAUDE_SUSPECTEE` sans appel à l'émetteur (rien n'est provisionné, pas de reversal).
+
+| Règle | Défaut (`cartati.switch.fraud.*`) | Mise en œuvre |
+|---|---|---|
+| Montant inhabituel | > 1 000 000 centimes (10 000,00 MAD) | comparaison `Money`, sans Redis |
+| Vélocité | > 20 demandes par carte et par minute | Redis `INCR` + `PEXPIRE` atomiques (script Lua), chaque tentative compte |
+| Pays incohérent | autre pays que le dernier vu depuis < 1 h | Redis, mis à jour seulement par une demande acceptée |
+
+Clés Redis `cartati:switch:fraud:*:<empreinte>` : empreinte = HMAC-SHA256 du PAN avec `SWITCH_CARD_HASH_KEY`
+(base64, 32 octets, **obligatoire**, dans `.env`), jamais le PAN. Redis indisponible : vélocité et pays sautés
+(fail-open), le montant reste contrôlé. Métrique `cartati_switch_fraud_refusals_total{rule}`.
+
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
 (`CARTATI_SECURITY_JWT_JWKSETURI`, défaut `http://localhost:8080/.well-known/jwks.json` via la gateway).
