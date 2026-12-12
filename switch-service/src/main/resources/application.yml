@@ -22,6 +22,14 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  data:
+    redis:
+      # Local : socle démarré (localhost:6379) ; Compose : SPRING_DATA_REDIS_HOST=redis et SPRING_DATA_REDIS_PASSWORD
+      host: localhost
+      port: 6379
+      # Court : un Redis figé ne doit pas consommer le budget de 10 s de l'acquéreur (fail-open vers la base)
+      timeout: 300ms
+      connect-timeout: 300ms
 
 eureka:
   client:
@@ -33,6 +41,10 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  health:
+    redis:
+      # Redis en panne ne rend pas le switch « malade » : le routage lit alors la base (fail-open)
+      enabled: false
   endpoint:
     health:
       # /actuator/health/liveness et /actuator/health/readiness (sondes du HEALTHCHECK Docker)
@@ -45,3 +57,8 @@ management:
 # Validation des JWT par cartati-commons : JWKS de user-service (CARTATI_SECURITY_JWT_JWKSETURI),
 # ou clé publique fixe (CARTATI_SECURITY_JWT_PUBLICKEY) pour travailler sans le socle.
 
+
+cartati:
+  switch:
+    # Durée de vie d'une entrée du cache Redis BIN → émetteur
+    bin-cache-ttl: PT10M
