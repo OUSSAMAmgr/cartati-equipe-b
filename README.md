@@ -81,6 +81,27 @@ racine de ce dépôt + contexte nommé `socle` pour compiler `cartati-commons` s
   avant l'appel à l'émetteur**, PAN masqué uniquement (ni PAN complet, ni CVV). Doublon : la décision stockée est
   rejouée sans rappeler l'émetteur ; même `transactionId` avec une autre demande : 409 `IDEMPOTENCY_CONFLICT`.
 
+### Appel des émetteurs (résilience)
+`POST /api/switch/authorizations` et `POST /api/switch/authorizations/{id}/otp` (jeton de service de
+l'acquéreur), `GET /api/switch/transactions/{id}` (service, ADMIN, TEACHER). Émetteurs dans
+`cartati.switch.issuers.<id>.base-url` : `BANK_C` = `ISSUER_URL` (défaut `lb://issuer-service` via Eureka ;
+en local `http://localhost:8085`, vrai service ou stub). Par émetteur :
+
+```
+Bulkhead (50 appels simultanés) ─► CircuitBreaker ─► TimeLimiter 5 s ─► RestClient (connexion 1 s, lecture 5 s)
+```
+| Ce qui arrive | Réponse à l'acquéreur | Journal |
+|---|---|---|
+| Décision de l'émetteur | AUTORISEE / REFUSEE / EN_ATTENTE `OTP_REQUIRED` | idem |
+| Pas de réponse en 5 s, connexion coupée, réponse incohérente, 409 | EN_ATTENTE `ISSUER_TIMEOUT` (≤ 5 s) | `reversalStatus: PENDING` (reversal envoyé au lot L10) |
+| Circuit ouvert, bulkhead plein, connexion refusée, 5xx | REFUSEE `BANQUE_INDISPONIBLE`, immédiat | idem |
+| 404 `CARTE_INCONNUE` (PAN inconnu dans un BIN connu) | REFUSEE `FRAUDE_SUSPECTEE` | idem |
+
+Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 s → DEMI-OUVERT (3 appels d'essai)
+→ FERMÉ ou de nouveau OUVERT. Un refus 4xx n'est pas un échec. Pas d'indicateur de santé sur les circuits
+(un émetteur en panne ne rend pas le switch « unhealthy »). Métriques : `/actuator/prometheus`
+(`resilience4j_circuitbreaker_state`...). Pas de Retry : l'incertitude est levée par le reversal.
+
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
 (`CARTATI_SECURITY_JWT_JWKSETURI`, défaut `http://localhost:8080/.well-known/jwks.json` via la gateway).

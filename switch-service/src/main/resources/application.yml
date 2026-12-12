@@ -62,3 +62,34 @@ cartati:
   switch:
     # Durée de vie d'une entrée du cache Redis BIN → émetteur
     bin-cache-ttl: PT10M
+    # Budget B→C du contrat (x-timeout-ms 5000) : TimeLimiter et timeout de lecture ; A attend le switch 10 s
+    issuer-timeout: PT5S
+    issuer-connect-timeout: PT1S
+    # Émetteurs (identifiant de bin_ranges → URL). Défaut : Eureka ; local : ISSUER_URL=http://localhost:8085 (stub)
+    issuers:
+      BANK_C:
+        base-url: ${ISSUER_URL:lb://issuer-service}
+
+# Résilience par émetteur (une instance par identifiant d'émetteur, config « default »). Le TimeLimiter est
+# construit depuis cartati.switch.issuer-timeout. Pas d'indicateur de santé : un circuit ouvert vers un
+# émetteur ne doit pas rendre le switch « unhealthy » (autoheal le relancerait pour rien).
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        automatic-transition-from-open-to-half-open-enabled: true
+        permitted-number-of-calls-in-half-open-state: 3
+        # Timeouts, 5xx, connexion refusée = échecs ; un refus 4xx de l'émetteur n'en est pas un
+        record-failure-predicate: com.cartati.switching.issuer.IssuerFailurePredicate
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        # Au plus 50 appels simultanés par émetteur ; au-delà refus immédiat (BANQUE_INDISPONIBLE)
+        max-concurrent-calls: 50
+        max-wait-duration: 0
