@@ -262,6 +262,35 @@ public class SwitchTransaction {
         updatedAt = now;
     }
 
+    /**
+     * Remboursement confirmé par l'émetteur, qui fait foi : le cumul remboursé devient son {@code refundedTotal}
+     * (jamais en baisse : deux confirmations peuvent arriver dans le désordre), et REMBOURSEE s'il l'annonce.
+     *
+     * @return vrai si l'entrée a changé
+     */
+    public boolean applyRefund(long issuerRefundedTotal, TransactionStatus issuerStatus, Instant now) {
+        if (!isCaptured()) {
+            throw new IllegalTransitionException(status, TransactionStatus.REMBOURSEE);
+        }
+        if (issuerRefundedTotal < 0 || issuerRefundedTotal > capturedAmount) {
+            throw new IllegalArgumentException("total remboursé hors de [0, " + capturedAmount + "] : "
+                    + issuerRefundedTotal);
+        }
+        boolean changed = false;
+        if (issuerRefundedTotal > refundedAmount) {
+            refundedAmount = issuerRefundedTotal;
+            changed = true;
+        }
+        if (issuerStatus == TransactionStatus.REMBOURSEE && status == TransactionStatus.CAPTUREE) {
+            status = status.transitionTo(TransactionStatus.REMBOURSEE);
+            changed = true;
+        }
+        if (changed) {
+            updatedAt = now;
+        }
+        return changed;
+    }
+
     /** Vrai si la transaction a été capturée (CAPTUREE, ou REMBOURSEE ensuite). */
     public boolean isCaptured() {
         return status == TransactionStatus.CAPTUREE || status == TransactionStatus.REMBOURSEE;

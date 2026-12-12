@@ -47,6 +47,22 @@ class SwitchTransactionTest {
     }
 
     @Test
+    void the_refunded_total_of_the_issuer_never_goes_down_and_full_refund_is_final() {
+        SwitchTransaction tx = pending();
+        tx.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
+        tx.capture(tx.getAmount(), NOW);
+
+        assertThat(tx.applyRefund(300, TransactionStatus.CAPTUREE, NOW)).isTrue();
+        assertThat(tx.applyRefund(100, TransactionStatus.CAPTUREE, NOW)).isFalse();
+        assertThat(tx.getRefundedAmount()).isEqualTo(300);
+        assertThat(tx.applyRefund(tx.getAmount(), TransactionStatus.REMBOURSEE, NOW)).isTrue();
+        assertThat(tx.getStatus()).isEqualTo(TransactionStatus.REMBOURSEE);
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> tx.applyRefund(tx.getAmount() + 1, TransactionStatus.REMBOURSEE, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void only_an_authorized_entry_can_be_cancelled_by_the_merchant() {
         SwitchTransaction authorized = pending();
         authorized.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
