@@ -84,6 +84,11 @@ public class ResilientIssuerGateway {
         return reply(issuerId, FaultInjector.Operation.CAPTURE, () -> client.capture(issuerId, request));
     }
 
+    /** Remboursement (idempotent chez l'émetteur sur le refundId). */
+    public IssuerReply<IssuerRefundResponse> refund(String issuerId, IssuerRefundRequest request) {
+        return reply(issuerId, FaultInjector.Operation.REFUND, () -> client.refund(issuerId, request));
+    }
+
     /** Annulation par la voie HTTP du reversal (idempotente chez l'émetteur). */
     public IssuerReply<IssuerReversalResponse> reverse(String issuerId, IssuerReversalRequest request) {
         return reply(issuerId, FaultInjector.Operation.REVERSE, () -> client.reverse(issuerId, request));

@@ -13,7 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 import com.cartati.commons.transaction.RefusalCode;
 import com.cartati.commons.transaction.TransactionStatus;
 import com.cartati.switching.domain.IssuerDecision;
+import com.cartati.switching.domain.SwitchRefund;
 import com.cartati.switching.domain.SwitchTransaction;
+import com.cartati.switching.issuer.IssuerRefundResponse;
+import com.cartati.switching.repository.SwitchRefundRepository;
 import com.cartati.switching.event.SwitchEvents;
 import com.cartati.switching.exception.TransactionNotFoundException;
 import com.cartati.switching.repository.SwitchTransactionRepository;
@@ -29,11 +32,14 @@ import com.cartati.switching.repository.SwitchTransactionRepository;
 public class TransactionJournal {
 
     private final SwitchTransactionRepository repository;
+    private final SwitchRefundRepository refunds;
     private final SwitchEvents events;
     private final Clock clock;
 
-    public TransactionJournal(SwitchTransactionRepository repository, SwitchEvents events, Clock clock) {
+    public TransactionJournal(SwitchTransactionRepository repository, SwitchRefundRepository refunds,
+                              SwitchEvents events, Clock clock) {
         this.repository = repository;
+        this.refunds = refunds;
         this.events = events;
         this.clock = clock;
     }
@@ -85,6 +91,29 @@ public class TransactionJournal {
         SwitchTransaction tx = get(transactionId);
         tx.capture(capturedAmount, clock.instant());
         return published(tx);
+    }
+
+    /**
+     * Remboursement confirmé par l'émetteur : inscrit une fois (clé refundId) et reporté sur l'entrée (cumul,
+     * REMBOURSEE au total), avec son événement si l'entrée change. Renvoie le remboursement inscrit.
+     */
+    @Transactional
+    public SwitchRefund recordRefund(IssuerRefundResponse confirmed) {
+        Optional<SwitchRefund> known = refunds.findById(confirmed.refundId());
+        if (known.isPresent()) {
+            return known.get();
+        }
+        Instant now = clock.instant();
+        SwitchTransaction tx = get(confirmed.transactionId());
+        if (tx.applyRefund(confirmed.refundedTotal(), confirmed.status(), now)) {
+            published(tx);
+        }
+        return refunds.saveAndFlush(SwitchRefund.create(confirmed.refundId(), confirmed.transactionId(),
+                confirmed.amount(), confirmed.refundedTotal(), confirmed.status(), confirmed.refundedAt(), now));
+    }
+
+    public Optional<SwitchRefund> findRefund(UUID refundId) {
+        return refunds.findById(refundId);
     }
 
     /** Annulation par le commerçant confirmée par l'émetteur : ANNULEE + événement. */

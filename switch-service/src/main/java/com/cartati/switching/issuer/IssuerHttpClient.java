@@ -109,6 +109,19 @@ public class IssuerHttpClient {
                 r -> r.status() != null && r.capturedAmount() != null);
     }
 
+    /** {@code POST /api/issuer/refunds} (idempotent sur refundId, en-tête Idempotency-Key). */
+    public IssuerRefundResponse refund(String issuerId, IssuerRefundRequest request) {
+        UUID id = request.transactionId();
+        return call(issuerId, id, () -> client(issuerId).post().uri("/api/issuer/refunds")
+                .header(TransactionContext.HEADER, id.toString())
+                .header(IDEMPOTENCY_KEY, request.refundId().toString())
+                .body(request)
+                .retrieve()
+                .body(IssuerRefundResponse.class), IssuerRefundResponse::transactionId,
+                r -> request.refundId().equals(r.refundId()) && r.status() != null && r.refundedTotal() != null
+                        && r.amount() != null);
+    }
+
     /** {@code POST /api/issuer/reversals}, voie HTTP synchrone (annulation commerçant ; idempotent). */
     public IssuerReversalResponse reverse(String issuerId, IssuerReversalRequest request) {
         UUID id = request.transactionId();
