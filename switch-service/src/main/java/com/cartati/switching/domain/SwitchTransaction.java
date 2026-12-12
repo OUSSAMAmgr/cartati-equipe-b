@@ -92,6 +92,12 @@ public class SwitchTransaction {
     @Column(name = "reversal_status", nullable = false, length = 20)
     private ReversalStatus reversalStatus;
 
+    @Column(name = "reversal_attempts", nullable = false)
+    private int reversalAttempts;
+
+    @Column(name = "reversal_requested_at")
+    private Instant reversalRequestedAt;
+
     @Column(name = "issuer_latency_ms")
     private Long issuerLatencyMs;
 
@@ -189,7 +195,42 @@ public class SwitchTransaction {
         requirePending(TransactionStatus.EN_ATTENTE);
         pendingReason = PendingReason.ISSUER_TIMEOUT;
         reversalStatus = ReversalStatus.PENDING;
+        reversalAttempts = 1;
+        reversalRequestedAt = now;
         touch(latencyMs, now);
+    }
+
+    /** Pas d'accusé de l'émetteur à temps : le reversal est republié (même transaction, nouvel envoi). */
+    public void retryReversal(Instant now) {
+        if (reversalStatus != ReversalStatus.PENDING) {
+            throw new IllegalStateException("Aucun reversal en attente d'accusé pour " + transactionId);
+        }
+        reversalAttempts++;
+        reversalRequestedAt = now;
+        updatedAt = now;
+    }
+
+    /**
+     * Accusé du reversal par l'émetteur, avec l'état qu'il retient. Le reversal est acquitté ; une entrée encore
+     * EN_ATTENTE prend cet état final (ANNULEE, ou REFUSEE si l'émetteur avait refusé). Une entrée déjà décidée
+     * ne change pas (accusé en double, ou reçu après une autre décision).
+     *
+     * @return vrai si le statut de l'entrée a changé
+     */
+    public boolean acknowledgeReversal(TransactionStatus issuerStatus, RefusalCode issuerRefusal, Instant now) {
+        reversalStatus = ReversalStatus.ACKNOWLEDGED;
+        updatedAt = now;
+        if (status != TransactionStatus.EN_ATTENTE
+                || (issuerStatus != TransactionStatus.ANNULEE && issuerStatus != TransactionStatus.REFUSEE)) {
+            return false;
+        }
+        status = status.transitionTo(issuerStatus);
+        refusalCode = issuerStatus == TransactionStatus.REFUSEE
+                ? Objects.requireNonNullElse(issuerRefusal, RefusalCode.BANQUE_INDISPONIBLE) : null;
+        pendingReason = null;
+        otpExpiresAt = null;
+        otpAttemptsLeft = null;
+        return true;
     }
 
     /**
@@ -240,6 +281,8 @@ public class SwitchTransaction {
     public long getCapturedAmount() { return capturedAmount; }
     public long getRefundedAmount() { return refundedAmount; }
     public ReversalStatus getReversalStatus() { return reversalStatus; }
+    public int getReversalAttempts() { return reversalAttempts; }
+    public Instant getReversalRequestedAt() { return reversalRequestedAt; }
     public Long getIssuerLatencyMs() { return issuerLatencyMs; }
     public Instant getRequestedAt() { return requestedAt; }
     public Instant getRespondedAt() { return respondedAt; }
