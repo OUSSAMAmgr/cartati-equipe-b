@@ -31,6 +31,35 @@ class SwitchTransactionTest {
     }
 
     @Test
+    void an_authorized_entry_is_captured_for_at_most_its_amount_then_cannot_be_cancelled() {
+        SwitchTransaction tx = pending();
+        tx.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.capture(tx.getAmount() + 1, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        tx.capture(tx.getAmount() - 1, NOW.plusSeconds(60));
+
+        assertThat(tx.getStatus()).isEqualTo(TransactionStatus.CAPTUREE);
+        assertThat(tx.getCapturedAmount()).isEqualTo(tx.getAmount() - 1);
+        assertThat(tx.isCaptured()).isTrue();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> tx.cancel(NOW))
+                .isInstanceOf(com.cartati.commons.transaction.IllegalTransitionException.class);
+    }
+
+    @Test
+    void only_an_authorized_entry_can_be_cancelled_by_the_merchant() {
+        SwitchTransaction authorized = pending();
+        authorized.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
+        authorized.cancel(NOW);
+        assertThat(authorized.getStatus()).isEqualTo(TransactionStatus.ANNULEE);
+
+        SwitchTransaction refused = pending();
+        refused.refuseWithoutIssuer(com.cartati.commons.transaction.RefusalCode.BANQUE_INDISPONIBLE, 0L, NOW);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> refused.cancel(NOW))
+                .isInstanceOf(com.cartati.commons.transaction.IllegalTransitionException.class);
+    }
+
+    @Test
     void an_explicit_authorization_from_the_issuer_authorizes() {
         SwitchTransaction tx = pending();
         tx.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);

@@ -105,4 +105,52 @@ public abstract class IssuerStubIntegrationTest extends PostgresIntegrationTest 
     protected static ResponseDefinitionBuilder authorized(UUID transactionId) {
         return decision(transactionId, "\"status\":\"AUTORISEE\",\"authorizationCode\":\"A1B2C3\"");
     }
+
+    /** Transaction AUTORISEE de 1250 centimes inscrite au journal (autorisation passée par l'émetteur simulé). */
+    protected UUID authorizedTransaction() throws Exception {
+        UUID transactionId = UUID.randomUUID();
+        issuerAnswers(transactionId, authorized(transactionId));
+        authorize(com.cartati.switching.support.SwitchFixtures.request(transactionId, 1250));
+        return transactionId;
+    }
+
+    protected ResultActions capture(UUID transactionId, long amount) throws Exception {
+        return mvc.perform(post("/api/switch/captures").with(TestJwt.acquirer())
+                .header("X-Transaction-Id", transactionId.toString())
+                .header("Idempotency-Key", transactionId.toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"transactionId\":\"" + transactionId + "\",\"amount\":" + amount + "}"));
+    }
+
+    protected ResultActions cancel(UUID transactionId) throws Exception {
+        return mvc.perform(post("/api/switch/authorizations/{id}/cancel", transactionId).with(TestJwt.acquirer())
+                .header("X-Transaction-Id", transactionId.toString()));
+    }
+
+    /** Réponse de l'émetteur à une capture. */
+    protected static void issuerCaptures(ResponseDefinitionBuilder response) {
+        ISSUER.stubFor(WireMock.post(urlEqualTo("/api/issuer/captures")).willReturn(response));
+    }
+
+    protected static ResponseDefinitionBuilder captured(UUID transactionId, long amount) {
+        return aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                .withBody("{\"transactionId\":\"" + transactionId + "\",\"status\":\"CAPTUREE\",\"capturedAmount\":"
+                        + amount + ",\"capturedAt\":\"2026-12-12T11:00:00Z\"}");
+    }
+
+    /** Réponse de l'émetteur à un reversal (voie HTTP). */
+    protected static void issuerReverses(ResponseDefinitionBuilder response) {
+        ISSUER.stubFor(WireMock.post(urlEqualTo("/api/issuer/reversals")).willReturn(response));
+    }
+
+    protected static ResponseDefinitionBuilder reversed(UUID transactionId, String result) {
+        return aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+                .withBody("{\"transactionId\":\"" + transactionId + "\",\"result\":\"" + result
+                        + "\",\"status\":\"ANNULEE\",\"processedAt\":\"2026-12-12T11:00:00Z\"}");
+    }
+
+    protected static ResponseDefinitionBuilder problem(int status, String code) {
+        return aResponse().withStatus(status).withHeader("Content-Type", "application/problem+json")
+                .withBody("{\"status\":" + status + ",\"code\":\"" + code + "\"}");
+    }
 }

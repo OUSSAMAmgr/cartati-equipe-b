@@ -79,6 +79,16 @@ public class ResilientIssuerGateway {
         return execute(issuerId, FaultInjector.Operation.VERIFY_OTP, () -> client.verifyOtp(issuerId, request));
     }
 
+    /** Capture (idempotente chez l'émetteur). */
+    public IssuerReply<IssuerCaptureResponse> capture(String issuerId, IssuerCaptureRequest request) {
+        return reply(issuerId, FaultInjector.Operation.CAPTURE, () -> client.capture(issuerId, request));
+    }
+
+    /** Annulation par la voie HTTP du reversal (idempotente chez l'émetteur). */
+    public IssuerReply<IssuerReversalResponse> reverse(String issuerId, IssuerReversalRequest request) {
+        return reply(issuerId, FaultInjector.Operation.REVERSE, () -> client.reverse(issuerId, request));
+    }
+
     /** État du circuit d'un émetteur (console du switch, tests). */
     public CircuitBreaker.State circuitState(String issuerId) {
         return circuitBreakers.circuitBreaker(issuerId).getState();
@@ -89,23 +99,42 @@ public class ResilientIssuerGateway {
         if (!client.knows(issuerId)) {
             return new IssuerOutcome.Unavailable("émetteur non configuré : " + issuerId);
         }
+        try {
+            return new IssuerOutcome.Decided(guarded(issuerId, operation, call).call().toDecision());
+        } catch (Exception e) {
+            IssuerOutcome outcome = classify(unwrap(e));
+            log.warn("Émetteur {} : {} (circuit {})", issuerId, outcome, circuitState(issuerId));
+            return outcome;
+        }
+    }
+
+    private <T> IssuerReply<T> reply(String issuerId, FaultInjector.Operation operation, Callable<T> call) {
+        if (!client.knows(issuerId)) {
+            return new IssuerReply.Unavailable<>("émetteur non configuré : " + issuerId);
+        }
+        try {
+            return new IssuerReply.Success<>(guarded(issuerId, operation, call).call());
+        } catch (Exception e) {
+            IssuerReply<T> reply = switch (classify(unwrap(e))) {
+                case IssuerOutcome.TimedOut t -> new IssuerReply.TimedOut<>(t.reason());
+                case IssuerOutcome.Unavailable u -> new IssuerReply.Unavailable<>(u.reason());
+                case IssuerOutcome.Rejected r -> new IssuerReply.Rejected<>(r.httpStatus(), r.code());
+                case IssuerOutcome.Decided d -> throw new IllegalStateException("issue impossible : " + d);
+            };
+            log.warn("Émetteur {} ({}) : {} (circuit {})", issuerId, operation, reply, circuitState(issuerId));
+            return reply;
+        }
+    }
+
+    /** Bulkhead ─► CircuitBreaker ─► TimeLimiter ─► (mode panne) ─► appel, dans le MDC de la requête. */
+    private <T> Callable<T> guarded(String issuerId, FaultInjector.Operation operation, Callable<T> call) {
         CircuitBreaker circuitBreaker = circuitBreakers.circuitBreaker(issuerId);
         Bulkhead bulkhead = bulkheads.bulkhead(issuerId);
         TimeLimiter timeLimiter = timeLimiters.timeLimiter(issuerId, timeLimiterConfig);
-
         // Mode panne (L11) au plus près de l'appel : la résilience réagit à la panne simulée comme à la vraie
-        Callable<IssuerAuthorizationResponse> inContext = withCallerMdc(faults.inject(issuerId, operation, call));
-        Callable<IssuerAuthorizationResponse> timed =
-                TimeLimiter.decorateFutureSupplier(timeLimiter, () -> executor.submit(inContext));
-        Callable<IssuerAuthorizationResponse> guarded =
-                Bulkhead.decorateCallable(bulkhead, CircuitBreaker.decorateCallable(circuitBreaker, timed));
-        try {
-            return new IssuerOutcome.Decided(guarded.call().toDecision());
-        } catch (Exception e) {
-            IssuerOutcome outcome = classify(unwrap(e));
-            log.warn("Émetteur {} : {} (circuit {})", issuerId, outcome, circuitBreaker.getState());
-            return outcome;
-        }
+        Callable<T> inContext = withCallerMdc(faults.inject(issuerId, operation, call));
+        Callable<T> timed = TimeLimiter.decorateFutureSupplier(timeLimiter, () -> executor.submit(inContext));
+        return Bulkhead.decorateCallable(bulkhead, CircuitBreaker.decorateCallable(circuitBreaker, timed));
     }
 
     private static IssuerOutcome classify(Throwable e) {

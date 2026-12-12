@@ -246,6 +246,27 @@ public class SwitchTransaction {
         touch(latencyMs, now);
     }
 
+    /** Capture confirmée par l'émetteur : AUTORISEE → CAPTUREE pour {@code captured} centimes (≤ autorisé). */
+    public void capture(long captured, Instant now) {
+        if (captured <= 0 || captured > amount) {
+            throw new IllegalArgumentException("montant capturé hors de ]0, " + amount + "] : " + captured);
+        }
+        status = status.transitionTo(TransactionStatus.CAPTUREE);
+        capturedAmount = captured;
+        updatedAt = now;
+    }
+
+    /** Annulation par le commerçant confirmée par l'émetteur (provision libérée) : AUTORISEE → ANNULEE. */
+    public void cancel(Instant now) {
+        status = status.transitionTo(TransactionStatus.ANNULEE);
+        updatedAt = now;
+    }
+
+    /** Vrai si la transaction a été capturée (CAPTUREE, ou REMBOURSEE ensuite). */
+    public boolean isCaptured() {
+        return status == TransactionStatus.CAPTUREE || status == TransactionStatus.REMBOURSEE;
+    }
+
     private void requirePending(TransactionStatus target) {
         if (status != TransactionStatus.EN_ATTENTE) {
             throw new IllegalTransitionException(status, target);
