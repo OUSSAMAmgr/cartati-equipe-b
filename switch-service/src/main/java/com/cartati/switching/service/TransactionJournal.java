@@ -79,6 +79,22 @@ public class TransactionJournal {
         return published(tx);
     }
 
+    /** Capture confirmée par l'émetteur : CAPTUREE + événement, dans une transaction courte. */
+    @Transactional
+    public SwitchTransaction recordCapture(UUID transactionId, long capturedAmount) {
+        SwitchTransaction tx = get(transactionId);
+        tx.capture(capturedAmount, clock.instant());
+        return published(tx);
+    }
+
+    /** Annulation par le commerçant confirmée par l'émetteur : ANNULEE + événement. */
+    @Transactional
+    public SwitchTransaction recordCancellation(UUID transactionId) {
+        SwitchTransaction tx = get(transactionId);
+        tx.cancel(clock.instant());
+        return published(tx);
+    }
+
     /**
      * Accusé du reversal par l'émetteur. Entrée encore EN_ATTENTE : elle prend l'état final de l'émetteur
      * (ANNULEE ou REFUSEE) et l'acquéreur en est informé. Transaction inconnue du journal : ignorée.
