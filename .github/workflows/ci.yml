@@ -122,8 +122,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        # token-service s'ajoute au lot L15
-        service: [switch-service]
+        service: [switch-service, token-service]
     steps:
       - uses: actions/checkout@v4
       # Contexte nommé « socle » du Dockerfile : cartati-commons compilé pendant le build
