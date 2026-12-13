@@ -120,6 +120,17 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
         mvc.perform(get("/api/switch/transactions/{id}", UUID.randomUUID()).with(TestJwt.user("ADMIN")))
                 .andExpect(status().isNotFound())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(get("/api/switch/transactions").param("status", "AUTORISEE").param("merchantId", "MERCHANT-1")
+                        .param("size", "5").with(TestJwt.user("TEACHER")))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+    }
+
+    @Test
+    void circuits_follow_the_contract() throws Exception {
+        mvc.perform(get("/api/switch/admin/circuits").with(TestJwt.user("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
     }
 
     @Test
