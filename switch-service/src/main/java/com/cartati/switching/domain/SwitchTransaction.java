@@ -88,6 +88,10 @@ public class SwitchTransaction {
     @Column(name = "refunded_amount", nullable = false)
     private long refundedAmount;
 
+    // Date de la capture donnée par l'émetteur (il fait foi) : place la capture dans une journée de compensation
+    @Column(name = "captured_at")
+    private Instant capturedAt;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "reversal_status", nullable = false, length = 20)
     private ReversalStatus reversalStatus;
@@ -246,13 +250,23 @@ public class SwitchTransaction {
         touch(latencyMs, now);
     }
 
-    /** Capture confirmée par l'émetteur : AUTORISEE → CAPTUREE pour {@code captured} centimes (≤ autorisé). */
+    /** Capture confirmée par l'émetteur, datée de l'instant présent (voir {@link #capture(long, Instant, Instant)}). */
     public void capture(long captured, Instant now) {
+        capture(captured, now, now);
+    }
+
+    /**
+     * Capture confirmée par l'émetteur : AUTORISEE → CAPTUREE pour {@code captured} centimes (≤ autorisé), à la
+     * date {@code issuerCapturedAt} de l'émetteur (absente : {@code now}). Cette date range la capture dans une
+     * journée de compensation, la même que celle de l'émetteur.
+     */
+    public void capture(long captured, Instant issuerCapturedAt, Instant now) {
         if (captured <= 0 || captured > amount) {
             throw new IllegalArgumentException("montant capturé hors de ]0, " + amount + "] : " + captured);
         }
         status = status.transitionTo(TransactionStatus.CAPTUREE);
         capturedAmount = captured;
+        capturedAt = Objects.requireNonNullElse(issuerCapturedAt, now);
         updatedAt = now;
     }
 
@@ -330,6 +344,7 @@ public class SwitchTransaction {
     public Integer getOtpAttemptsLeft() { return otpAttemptsLeft; }
     public long getCapturedAmount() { return capturedAmount; }
     public long getRefundedAmount() { return refundedAmount; }
+    public Instant getCapturedAt() { return capturedAt; }
     public ReversalStatus getReversalStatus() { return reversalStatus; }
     public int getReversalAttempts() { return reversalAttempts; }
     public Instant getReversalRequestedAt() { return reversalRequestedAt; }

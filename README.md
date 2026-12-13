@@ -16,14 +16,14 @@ Ports : switch-service 8083 · token-service 8084
 
 ## Contrats d'API (épinglés)
 Les contrats vivent uniquement dans `cartati-socle/contracts/` ; ce dépôt n'en garde **aucune copie**.
-La version utilisée est épinglée dans `contracts.version` (actuellement `contracts-v1.3.0`).
+La version utilisée est épinglée dans `contracts.version` (actuellement `contracts-v1.4.0`).
 ```bash
 scripts/fetch-contracts.sh            # copie les specs du tag épinglé dans target/contracts/ (non versionné)
 scripts/fetch-contracts.sh contracts-v1.1.0   # essayer une autre version avant de changer l'épinglage
 ```
 - Source : `../cartati-socle` (ou `CARTATI_SOCLE_DIR`) ; en CI, `CARTATI_SOCLE_GIT` (URL du dépôt).
 - Ce dépôt **fournit** `switch.yaml`, `token.yaml` et **consomme** `issuer.yaml` (appels B→C) ; il publie et lit
-  les messages Kafka de `events.yaml` (`payment.reversal`, `payment.status`).
+  les messages Kafka de `events.yaml` (`payment.reversal`, `payment.status`, `clearing.file.ready`).
 - Changer un contrat = Pull Request sur `cartati-socle` + nouveau tag, puis mise à jour de `contracts.version`.
 - `mvn verify` (lancé à la racine) récupère lui-même les specs du tag épinglé (profil Maven `fetch-contracts`,
   `-Dcontracts.fetch.skip=true` pour s'en passer).
@@ -161,6 +161,29 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
 - Même chaîne de résilience que l'autorisation (Bulkhead → CircuitBreaker → TimeLimiter 5 s, mode panne compris),
   pas de Retry interne. Refus de C 404/409/422 relayé avec son `code` ; pas de réponse, connexion refusée, circuit
   ouvert : **503 `BANQUE_INDISPONIBLE`**, journal inchangé, l'opération (idempotente chez C) peut être redemandée.
+
+### Compensation du soir (L14)
+- **Journée de compensation** `D` = `[D-1 23:00Z, D 23:00Z)` (`cartati.switch.clearing.cutoff`). Contenu : captures
+  (montant capturé, date **de l'émetteur** : `CaptureResponse.capturedAt`, colonne `captured_at`, V7) et
+  remboursements (`refunds.refunded_at`, date de l'émetteur) de l'émetteur dans la période. Ni autorisations non
+  capturées, ni refus, ni annulations : ils ne déplacent pas d'argent.
+- **Job Spring Batch** `clearingJob` (dépôt des jobs dans la base du switch, tables `BATCH_*` par Flyway V8) :
+  `clearingExtractStep` (chunk de 500 : curseur JDBC sur le journal → `clearing_file_lines`) puis
+  `clearingPublishStep` (tasklet : CSV, totaux de contrôle, SHA-256, fichier READY et `ClearingFileReady` dans
+  l'outbox, **une seule transaction**). Échec : fichier FAILED, 500 `COMPENSATION_ECHOUEE`.
+- **CSV** `H` (fichier, émetteur, journée, rang, période, date) / `D` (une ligne par opération, PAN masqué) / `T`
+  (nombre de lignes, captures, remboursements, net = captures − remboursements). Format exact : contrat
+  `downloadClearingFile`.
+- **Déclenchement** : batch planifié `ClearingScheduler` (cron `0 1 23 * * *` UTC, journée qui vient de se clore ;
+  `cartati.switch.clearing.schedule-enabled=false` pour le couper) ; console `POST /api/switch/clearing/files`
+  (ADMIN, TEACHER ; `{"businessDate", "issuerId"}` facultatifs, journée en cours couverte jusqu'à maintenant).
+  Chaque déclenchement manuel produit un nouveau rang (`sequence`) ; un seul fichier planifié par émetteur et par
+  journée même avec 2 répliques (index unique partiel `uk_clearing_files_scheduled`, test à 4 lancements simultanés).
+- **Lecture** (ADMIN, TEACHER, SERVICE) : `GET /api/switch/clearing/files[?businessDate=&issuerId=]`,
+  `GET /api/switch/clearing/files/{fileId}`, `GET /api/switch/clearing/files/{fileId}/content` (`text/csv`).
+  L'émetteur reçoit `clearing.file.ready` (clé = `fileId`) et télécharge le contenu avec son jeton de service.
+- Démo : `curl -X POST -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d '{}'
+  http://localhost:8080/api/switch/clearing/files`.
 
 ### Mode panne (enseignant)
 `POST /api/switch/admin/fault-mode` (rôle **TEACHER** seul ; `GET` aussi ADMIN ; `DELETE` lève tout) :

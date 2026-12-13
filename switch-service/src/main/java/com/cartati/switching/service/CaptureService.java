@@ -55,7 +55,8 @@ public class CaptureService {
         }
         long captured = success.body().capturedAmount();
         try {
-            SwitchTransaction recorded = journal.recordCapture(transactionId, captured);
+            SwitchTransaction recorded = journal.recordCapture(transactionId, captured,
+                    success.body().capturedAt());
             log.info("Capture de {} centimes confirmée par {} ({})", captured, recorded.getIssuerId(),
                     recorded.getMaskedPan());
             return new AuthorizationService.Result(recorded, false);

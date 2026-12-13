@@ -47,6 +47,19 @@ class SwitchTransactionTest {
     }
 
     @Test
+    void a_capture_keeps_the_issuer_date_or_the_switch_date_when_the_issuer_gives_none() {
+        SwitchTransaction byIssuer = pending();
+        byIssuer.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
+        byIssuer.capture(1250, Instant.parse("2026-12-12T22:59:59.999999Z"), NOW.plusSeconds(3600 * 13));
+        assertThat(byIssuer.getCapturedAt()).isEqualTo(Instant.parse("2026-12-12T22:59:59.999999Z"));
+
+        SwitchTransaction undated = pending();
+        undated.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
+        undated.capture(1250, null, NOW.plusSeconds(5));
+        assertThat(undated.getCapturedAt()).isEqualTo(NOW.plusSeconds(5));
+    }
+
+    @Test
     void the_refunded_total_of_the_issuer_never_goes_down_and_full_refund_is_final() {
         SwitchTransaction tx = pending();
         tx.applyDecision(IssuerDecision.authorized("A1B2C3"), 42, NOW);
