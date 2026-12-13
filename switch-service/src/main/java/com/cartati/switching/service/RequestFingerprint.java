@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
+import com.cartati.commons.card.PanMasker;
 import com.cartati.switching.dto.AuthorizationRequest;
 
 /**
@@ -17,11 +18,18 @@ final class RequestFingerprint {
     private RequestFingerprint() {
     }
 
-    static String of(AuthorizationRequest request, String maskedPan) {
+    /**
+     * Carte : PAN masqué + expiration. WALLET : données du QR (token, ATC, cryptogramme), connues avant la
+     * détokenisation, pour reconnaître un doublon sans rappeler le token-service.
+     */
+    static String of(AuthorizationRequest request) {
+        String payment = request.wallet() != null
+                ? String.join("|", "WALLET", request.wallet().token(), String.valueOf(request.wallet().atc()),
+                        request.wallet().cryptogram())
+                : String.join("|", PanMasker.mask(request.card().pan()), String.valueOf(request.card().expiryMonth()),
+                        String.valueOf(request.card().expiryYear()));
         String canonical = String.join("|",
-                maskedPan,
-                String.valueOf(request.card().expiryMonth()),
-                String.valueOf(request.card().expiryYear()),
+                payment,
                 String.valueOf(request.amount()),
                 request.currencyOrDefault(),
                 request.channel().name(),

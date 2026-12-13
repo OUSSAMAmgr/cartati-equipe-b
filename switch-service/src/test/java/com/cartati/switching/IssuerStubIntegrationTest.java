@@ -41,14 +41,19 @@ public abstract class IssuerStubIntegrationTest extends PostgresIntegrationTest 
     protected static final WireMockServer ISSUER = new WireMockServer(options().dynamicPort());
     protected static final String BANK_DOWN_PAN = "7777770000000001";
 
+    /** Token-service simulé (paiements WALLET, lot L15). */
+    protected static final WireMockServer TOKENS = new WireMockServer(options().dynamicPort());
+
     static {
         ISSUER.start();
+        TOKENS.start();
     }
 
     @DynamicPropertySource
     static void issuers(DynamicPropertyRegistry registry) {
         registry.add("cartati.switch.issuers[BANK_C].base-url", ISSUER::baseUrl);
         registry.add("cartati.switch.issuers[BANK_DOWN].base-url", () -> "http://127.0.0.1:1");
+        registry.add("cartati.switch.token-service.base-url", TOKENS::baseUrl);
     }
 
     @Autowired
@@ -72,6 +77,7 @@ public abstract class IssuerStubIntegrationTest extends PostgresIntegrationTest 
     @BeforeEach
     void resetIssuers() {
         ISSUER.resetAll();
+        TOKENS.resetAll();
         faultModes.clear("test");
         circuitBreakers.getAllCircuitBreakers().forEach(CircuitBreaker::reset);
         if (binRanges.findIssuerIdForBin(777777).isEmpty()) {
