@@ -85,11 +85,11 @@ public class TransactionJournal {
         return published(tx);
     }
 
-    /** Capture confirmée par l'émetteur : CAPTUREE + événement, dans une transaction courte. */
+    /** Capture confirmée par l'émetteur (montant et date qu'il retient) : CAPTUREE + événement, transaction courte. */
     @Transactional
-    public SwitchTransaction recordCapture(UUID transactionId, long capturedAmount) {
+    public SwitchTransaction recordCapture(UUID transactionId, long capturedAmount, Instant issuerCapturedAt) {
         SwitchTransaction tx = get(transactionId);
-        tx.capture(capturedAmount, clock.instant());
+        tx.capture(capturedAmount, issuerCapturedAt, clock.instant());
         return published(tx);
     }
 

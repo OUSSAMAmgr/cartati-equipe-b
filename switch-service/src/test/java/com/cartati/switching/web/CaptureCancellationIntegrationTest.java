@@ -62,6 +62,9 @@ class CaptureCancellationIntegrationTest extends IssuerStubIntegrationTest {
                 .withHeader("Idempotency-Key", equalTo(id.toString()))
                 .withRequestBody(equalToJson("{\"transactionId\":\"" + id + "\",\"amount\":1000}")));
         assertThat(journaled(id)).isEqualTo(TransactionStatus.CAPTUREE);
+        // Date de l'émetteur, qui fait foi pour la journée de compensation (pas l'heure d'arrivée au switch)
+        assertThat(transactions.findById(id).orElseThrow().getCapturedAt())
+                .isEqualTo(java.time.Instant.parse("2026-12-12T11:00:00Z"));
         assertThat(publishedStatuses(id)).containsExactly("AUTORISEE", "CAPTUREE");
     }
 
