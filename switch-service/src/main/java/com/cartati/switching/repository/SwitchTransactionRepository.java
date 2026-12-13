@@ -5,12 +5,14 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.cartati.switching.domain.SwitchTransaction;
 
-public interface SwitchTransactionRepository extends JpaRepository<SwitchTransaction, UUID> {
+public interface SwitchTransactionRepository extends JpaRepository<SwitchTransaction, UUID>,
+        JpaSpecificationExecutor<SwitchTransaction> {
 
     /**
      * Reversals sans accusé depuis {@code before}, verrouillés pour la transaction en cours. SKIP LOCKED : deux
