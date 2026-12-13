@@ -45,7 +45,7 @@ class FraudIntegrationTest extends IssuerStubIntegrationTest {
 
     private static AuthorizationRequest request(String pan, long amount, String country) {
         return new AuthorizationRequest(UUID.randomUUID(), "BANK_A", "MERCHANT-1", "Boutique test", country, amount,
-                "MAD", Channel.POS, new CardData(pan, 12, 2030, "123"), Instant.parse("2026-12-12T10:00:00Z"));
+                "MAD", Channel.POS, new CardData(pan, 12, 2030, "123"), null, Instant.parse("2026-12-12T10:00:00Z"));
     }
 
     /** Autorise chez l'émetteur simulé puis envoie : AUTORISEE attendue si l'anti-fraude laisse passer. */

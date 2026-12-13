@@ -336,6 +336,7 @@ public class SwitchTransaction {
     public String getCurrency() { return currency; }
     public String getMaskedPan() { return maskedPan; }
     public String getIssuerId() { return issuerId; }
+    public String getRequestHash() { return requestHash; }
     public TransactionStatus getStatus() { return status; }
     public RefusalCode getRefusalCode() { return refusalCode; }
     public PendingReason getPendingReason() { return pendingReason; }

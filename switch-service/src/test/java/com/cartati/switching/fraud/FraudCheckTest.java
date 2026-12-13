@@ -37,7 +37,8 @@ class FraudCheckTest {
         SwitchProperties properties = new SwitchProperties(Duration.ofMinutes(10), Duration.ofSeconds(5),
                 Duration.ofSeconds(1), Map.of(), new SwitchProperties.Reversal(false, Duration.ofMinutes(1),
                 Duration.ofSeconds(30), 50), Duration.ofSeconds(1), fraud,
-                new SwitchProperties.Clearing(false, java.time.LocalTime.of(23, 0), 500));
+                new SwitchProperties.Clearing(false, java.time.LocalTime.of(23, 0), 500),
+                new SwitchProperties.TokenService("http://localhost:8084", Duration.ofSeconds(1), Duration.ofMillis(500)));
         return new FraudCheck(redis, properties, meters);
     }
 

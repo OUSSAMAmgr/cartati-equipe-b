@@ -7,6 +7,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 import com.cartati.commons.card.PanMasker;
+import com.cartati.commons.transaction.RefusalCode;
 import com.cartati.switching.domain.SwitchTransaction;
 import com.cartati.switching.dto.AuthorizationRequest;
 import com.cartati.switching.exception.IdempotencyConflictException;
@@ -25,6 +26,9 @@ import com.cartati.switching.exception.IdempotencyConflictException;
 @Component
 public class AuthorizationIntake {
 
+    /** Émetteur d'un paiement WALLET refusé par le token-service : aucun émetteur n'a été choisi ni appelé. */
+    public static final String NO_ISSUER = "TOKEN_SERVICE";
+
     private final BinRouter binRouter;
     private final TransactionJournal journal;
     private final Clock clock;
@@ -39,9 +43,15 @@ public class AuthorizationIntake {
     public record Intake(SwitchTransaction transaction, boolean fresh) {
     }
 
+    /** Demande déjà au journal : sa réponse à rejouer (ou 409 si c'est une autre demande). */
+    public Optional<Intake> replayIfKnown(AuthorizationRequest request) {
+        return journal.find(request.transactionId()).map(existing -> replay(existing, RequestFingerprint.of(request)));
+    }
+
+    /** Demande avec carte (saisie, ou retrouvée par le token-service) : routage BIN puis inscription EN_ATTENTE. */
     public Intake open(AuthorizationRequest request) {
         String maskedPan = PanMasker.mask(request.card().pan());
-        String requestHash = RequestFingerprint.of(request, maskedPan);
+        String requestHash = RequestFingerprint.of(request);
 
         Optional<SwitchTransaction> existing = journal.find(request.transactionId());
         if (existing.isPresent()) {
@@ -49,17 +59,40 @@ public class AuthorizationIntake {
         }
 
         String issuerId = binRouter.issuerFor(request.card().pan());
-        SwitchTransaction candidate = SwitchTransaction.create(new SwitchTransaction.Request(
-                request.transactionId(), request.acquirerId(), request.merchantId(), request.merchantName(),
-                request.merchantCountry(), request.channel(), request.amount(), request.currencyOrDefault(),
-                maskedPan, request.requestedAt()), issuerId, requestHash, clock.instant());
+        return insert(SwitchTransaction.create(journalRequest(request, maskedPan), issuerId, requestHash,
+                clock.instant()));
+    }
+
+    /**
+     * Paiement WALLET refusé avant tout émetteur (cryptogramme rejoué ou invalide, token-service injoignable) :
+     * inscrit directement REFUSEE, PAN inconnu (token masqué), émetteur {@link #NO_ISSUER}.
+     */
+    public Intake openRefused(AuthorizationRequest request, RefusalCode code) {
+        String requestHash = RequestFingerprint.of(request);
+        Optional<SwitchTransaction> existing = journal.find(request.transactionId());
+        if (existing.isPresent()) {
+            return replay(existing.get(), requestHash);
+        }
+        SwitchTransaction refused = SwitchTransaction.create(
+                journalRequest(request, PanMasker.mask(request.wallet().token())), NO_ISSUER, requestHash, clock.instant());
+        refused.refuseWithoutIssuer(code, null, clock.instant());
+        return insert(refused);
+    }
+
+    private Intake insert(SwitchTransaction candidate) {
         try {
             return new Intake(journal.insert(candidate), true);
         } catch (DataIntegrityViolationException race) {
             // Insertion concurrente du même transactionId : l'autre l'a emporté
-            SwitchTransaction winner = journal.find(request.transactionId()).orElseThrow(() -> race);
-            return replay(winner, requestHash);
+            SwitchTransaction winner = journal.find(candidate.getTransactionId()).orElseThrow(() -> race);
+            return replay(winner, candidate.getRequestHash());
         }
+    }
+
+    private static SwitchTransaction.Request journalRequest(AuthorizationRequest request, String maskedPan) {
+        return new SwitchTransaction.Request(request.transactionId(), request.acquirerId(), request.merchantId(),
+                request.merchantName(), request.merchantCountry(), request.channel(), request.amount(),
+                request.currencyOrDefault(), maskedPan, request.requestedAt());
     }
 
     private static Intake replay(SwitchTransaction transaction, String requestHash) {

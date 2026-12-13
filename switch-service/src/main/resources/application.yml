@@ -84,6 +84,12 @@ cartati:
     issuers:
       BANK_C:
         base-url: ${ISSUER_URL:lb://issuer-service}
+    # Paiements WALLET (lot L15) : détokenisation et anti-rejeu avant l'émetteur. Budget du contrat : 1 s.
+    # Défaut : Eureka ; local : TOKEN_SERVICE_URL=http://localhost:8084
+    token-service:
+      base-url: ${TOKEN_SERVICE_URL:lb://token-service}
+      timeout: PT1S
+      connect-timeout: PT0.5S
     # Anti-fraude (lot L11) : refus FRAUDE_SUSPECTEE avant l'émetteur. Compteurs Redis par empreinte HMAC de la
     # carte (clé SWITCH_CARD_HASH_KEY obligatoire, base64 32 octets : jamais de PAN dans Redis).
     fraud:
