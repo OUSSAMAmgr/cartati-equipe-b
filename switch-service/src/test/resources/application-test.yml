@@ -19,6 +19,9 @@ cartati:
   switch:
     reversal:
       retry-enabled: false
+    # Compensation lancée explicitement par les tests (ClearingService)
+    clearing:
+      schedule-enabled: false
     # Clé de test seulement (32 octets à zéro) ; en vrai : SWITCH_CARD_HASH_KEY
     fraud:
       card-hash-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

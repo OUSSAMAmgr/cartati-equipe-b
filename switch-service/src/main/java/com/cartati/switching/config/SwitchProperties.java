@@ -1,6 +1,7 @@
 package com.cartati.switching.config;
 
 import java.time.Duration;
+import java.time.LocalTime;
 import java.util.Map;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -16,6 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param reversal             relance des reversals restés sans accusé de l'émetteur
  * @param faultRefresh         fraîcheur des pannes lues en base par chaque réplique (mode panne, lot L11)
  * @param fraud                règles anti-fraude (lot L11)
+ * @param clearing             compensation du soir (lot L14)
  */
 @ConfigurationProperties("cartati.switch")
 public record SwitchProperties(
@@ -25,7 +27,8 @@ public record SwitchProperties(
         Map<String, Issuer> issuers,
         @DefaultValue Reversal reversal,
         @DefaultValue("PT1S") Duration faultRefresh,
-        @DefaultValue Fraud fraud
+        @DefaultValue Fraud fraud,
+        @DefaultValue Clearing clearing
 ) {
 
     public SwitchProperties {
@@ -64,6 +67,22 @@ public record SwitchProperties(
             @DefaultValue("PT1M") Duration velocityWindow,
             @DefaultValue("1000000") long unusualAmount,
             @DefaultValue("PT1H") Duration countryWindow
+    ) {
+    }
+
+    /**
+     * Compensation : un fichier par émetteur et par journée de compensation. La journée {@code D} couvre
+     * {@code [D-1 cutoff, D cutoff)} en UTC. Le batch planifié ({@code cartati.switch.clearing.cron}, UTC) produit
+     * le fichier de la dernière journée close.
+     *
+     * @param scheduleEnabled faux : pas de batch planifié (tests, ou déclenchement manuel seulement)
+     * @param cutoff          heure de coupure UTC de la journée de compensation
+     * @param chunkSize       lignes lues puis écrites par transaction dans l'étape d'extraction du job
+     */
+    public record Clearing(
+            @DefaultValue("true") boolean scheduleEnabled,
+            @DefaultValue("23:00") LocalTime cutoff,
+            @DefaultValue("500") int chunkSize
     ) {
     }
 

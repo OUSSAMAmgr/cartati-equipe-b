@@ -22,6 +22,15 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  batch:
+    # Compensation (lot L14) : le job est lancé par le batch du soir ou la console, jamais au démarrage
+    job:
+      enabled: false
+    jdbc:
+      # Tables BATCH_* créées par Flyway (V8), comme le reste du schéma
+      initialize-schema: never
+      # Deux répliques peuvent lancer le job en même temps : pas de SERIALIZABLE (échecs de sérialisation PostgreSQL)
+      isolation-level-for-create: read-committed
   kafka:
     # Local : socle démarré (localhost:9092) ; Compose : SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:19092.
     # acks=all, idempotence, DLT et outbox : cartati-commons (CartatiKafkaAutoConfiguration)
@@ -86,6 +95,13 @@ cartati:
       unusual-amount: 1000000
       # Pays incohérent : une carte vue dans un pays ne paie pas dans un autre pendant 1 h
       country-window: PT1H
+    # Compensation (lot L14) : journée D = [D-1 23:00Z, D 23:00Z) ; batch planifié juste après la coupure (UTC),
+    # un fichier CSV par émetteur, annoncé sur Kafka (clearing.file.ready)
+    clearing:
+      schedule-enabled: true
+      cron: "0 1 23 * * *"
+      cutoff: "23:00"
+      chunk-size: 500
 
 # Résilience par émetteur (une instance par identifiant d'émetteur, config « default »). Le TimeLimiter est
 # construit depuis cartati.switch.issuer-timeout. Pas d'indicateur de santé : un circuit ouvert vers un
