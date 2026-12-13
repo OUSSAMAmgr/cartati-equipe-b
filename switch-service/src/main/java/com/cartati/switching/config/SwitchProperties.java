@@ -18,6 +18,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param faultRefresh         fraîcheur des pannes lues en base par chaque réplique (mode panne, lot L11)
  * @param fraud                règles anti-fraude (lot L11)
  * @param clearing             compensation du soir (lot L14)
+ * @param tokenService         token-service : détokenisation des paiements WALLET (lot L15)
  */
 @ConfigurationProperties("cartati.switch")
 public record SwitchProperties(
@@ -28,7 +29,8 @@ public record SwitchProperties(
         @DefaultValue Reversal reversal,
         @DefaultValue("PT1S") Duration faultRefresh,
         @DefaultValue Fraud fraud,
-        @DefaultValue Clearing clearing
+        @DefaultValue Clearing clearing,
+        @DefaultValue TokenService tokenService
 ) {
 
     public SwitchProperties {
@@ -83,6 +85,18 @@ public record SwitchProperties(
             @DefaultValue("true") boolean scheduleEnabled,
             @DefaultValue("23:00") LocalTime cutoff,
             @DefaultValue("500") int chunkSize
+    ) {
+    }
+
+    /**
+     * @param baseUrl        {@code lb://token-service} (Eureka) ou une URL directe ({@code TOKEN_SERVICE_URL})
+     * @param timeout        budget switch → token-service du contrat (1 s) : timeout de lecture
+     * @param connectTimeout délai d'ouverture de la connexion
+     */
+    public record TokenService(
+            @DefaultValue("lb://token-service") String baseUrl,
+            @DefaultValue("PT1S") Duration timeout,
+            @DefaultValue("PT0.5S") Duration connectTimeout
     ) {
     }
 

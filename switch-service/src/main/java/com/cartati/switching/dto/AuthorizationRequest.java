@@ -17,8 +17,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 /**
  * Demande d'autorisation de l'acquéreur (contrat : AuthorizationRequest). Montant en centimes ({@code Long} :
  * {@code 12.5} est refusé, 400 MALFORMED_REQUEST). Devise unique MAD (défaut).
- * Paiement WALLET (données {@code wallet}, détokenisation par le token-service) : lot L15 ; d'ici là la carte
- * est obligatoire et le canal WALLET refusé (400).
+ * Exactement un de {@code card} (ECOMMERCE, POS) ou {@code wallet} (WALLET : QR du portefeuille, PAN retrouvé
+ * par le token-service avant l'émetteur, lot L15).
  */
 public record AuthorizationRequest(
         @NotNull UUID transactionId,
@@ -29,7 +29,8 @@ public record AuthorizationRequest(
         @NotNull @Positive Long amount,
         @Pattern(regexp = "MAD") String currency,
         @NotNull Channel channel,
-        @NotNull @Valid CardData card,
+        @Valid CardData card,
+        @Valid WalletData wallet,
         @NotNull Instant requestedAt
 ) {
 
@@ -39,10 +40,27 @@ public record AuthorizationRequest(
         return currency == null ? DEFAULT_CURRENCY : currency;
     }
 
+    /** Contrat : la carte pour ECOMMERCE et POS, le QR (wallet) pour WALLET, jamais les deux. */
     @JsonIgnore
-    @AssertTrue(message = "le paiement WALLET n'est pas encore disponible (token-service, lot L15)")
-    public boolean isChannelSupported() {
-        return channel != Channel.WALLET;
+    @AssertTrue(message = "carte obligatoire (et seule) en ECOMMERCE et POS, wallet obligatoire (et seul) en WALLET")
+    public boolean isPaymentDataConsistent() {
+        if (channel == null) {
+            return true;
+        }
+        return channel == Channel.WALLET ? wallet != null && card == null : card != null && wallet == null;
+    }
+
+    public boolean paysByWallet() {
+        return channel == Channel.WALLET && wallet != null;
+    }
+
+    /**
+     * La même demande, complétée par la carte retrouvée par le token-service (PAN, expiration, sans CVV) : le
+     * QR reste attaché (empreinte d'idempotence inchangée).
+     */
+    public AuthorizationRequest withDetokenizedCard(CardData detokenized) {
+        return new AuthorizationRequest(transactionId, acquirerId, merchantId, merchantName, merchantCountry, amount,
+                currency, channel, detokenized, wallet, requestedAt);
     }
 
     /** Contrat : le CVV est obligatoire en ECOMMERCE et POS. */

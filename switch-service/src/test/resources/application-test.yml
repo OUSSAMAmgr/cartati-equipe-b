@@ -6,6 +6,11 @@ eureka:
 # Sans Kafka par défaut : les événements restent dans outbox_events (vérifiés par les tests), aucun consommateur
 # ne démarre, aucun topic n'est créé. KafkaIntegrationTest réactive tout contre un vrai Kafka (Testcontainers).
 spring:
+  # Redis Testcontainers sur une machine chargée : 300 ms (production) donnait des échecs aléatoires du
+  # nettoyage des compteurs ; aucun test ne s'appuie sur ce délai (le fail-open est testé sans Redis réel)
+  data:
+    redis:
+      timeout: 2s
   kafka:
     admin:
       auto-create: false

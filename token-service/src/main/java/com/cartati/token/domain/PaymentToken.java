@@ -57,6 +57,14 @@ public class PaymentToken {
     @Column(name = "status", nullable = false, length = 12)
     private TokenStatus status;
 
+    /** Dernier ATC attribué à un cryptogramme (strictement croissant). */
+    @Column(name = "last_atc", nullable = false)
+    private long lastAtc;
+
+    /** Dernier ATC accepté par le switch : un cryptogramme d'ATC inférieur ou égal est un rejeu. */
+    @Column(name = "last_accepted_atc", nullable = false)
+    private long lastAcceptedAtc;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -108,6 +116,19 @@ public class PaymentToken {
         return true;
     }
 
+    /**
+     * ATC du prochain cryptogramme. Appelée sous verrou de la ligne (PaymentTokenRepository.lockByToken) : deux
+     * demandes simultanées obtiennent deux ATC distincts.
+     */
+    public long nextAtc(Instant now) {
+        if (!isActive()) {
+            throw new IllegalStateException("token suspendu");
+        }
+        lastAtc++;
+        updatedAt = now;
+        return lastAtc;
+    }
+
     public boolean isActive() {
         return status == TokenStatus.ACTIVE;
     }
@@ -129,6 +150,8 @@ public class PaymentToken {
     public int getExpiryMonth() { return expiryMonth; }
     public int getExpiryYear() { return expiryYear; }
     public TokenStatus getStatus() { return status; }
+    public long getLastAtc() { return lastAtc; }
+    public long getLastAcceptedAtc() { return lastAcceptedAtc; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public Instant getSuspendedAt() { return suspendedAt; }

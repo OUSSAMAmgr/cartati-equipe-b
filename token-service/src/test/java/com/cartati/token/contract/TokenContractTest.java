@@ -20,6 +20,7 @@ import com.cartati.token.dto.ProvisioningRequest;
 import com.cartati.token.support.Contracts;
 import com.cartati.token.support.TestJwt;
 import com.cartati.token.support.TokenFixtures;
+import com.cartati.token.support.WalletSteps;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -55,6 +56,34 @@ class TokenContractTest extends PostgresIntegrationTest {
                 .andExpect(openApi().isValid(SPEC));
         mvc.perform(delete("/api/token/tokens/{token}", token).with(TestJwt.cardholder(user)))
                 .andExpect(status().isNoContent())
+                .andExpect(openApi().isValid(SPEC));
+    }
+
+    @Test
+    void cryptogram_and_detokenization_follow_the_contract() throws Exception {
+        WalletSteps wallet = new WalletSteps(mvc, json);
+        UUID user = UUID.randomUUID();
+        String token = wallet.provision(user);
+        wallet.requestCryptogram(token, user, 1250)
+                .andExpect(status().isCreated())
+                .andExpect(openApi().isValid(SPEC));
+        var qr = wallet.cryptogram(token, user, 1250);
+        UUID payment = UUID.randomUUID();
+        wallet.detokenize(payment, qr, 1250)
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SPEC));
+        wallet.detokenize(UUID.randomUUID(), qr, 1250)
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(openApi().isValid(SPEC));
+        wallet.requestCryptogram(token, UUID.randomUUID(), 1250)
+                .andExpect(status().isForbidden())
+                .andExpect(openApi().isValid(SPEC));
+        mvc.perform(delete("/api/token/tokens/{token}", token).with(TestJwt.issuer())).andExpect(status().isNoContent());
+        wallet.requestCryptogram(token, user, 1250)
+                .andExpect(status().isConflict())
+                .andExpect(openApi().isValid(SPEC));
+        wallet.detokenize(UUID.randomUUID(), "9900000000000000", qr.get("cryptogram").asText(), 1, 1250)
+                .andExpect(status().isNotFound())
                 .andExpect(openApi().isValid(SPEC));
     }
 
