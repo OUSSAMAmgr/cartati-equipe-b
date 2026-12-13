@@ -49,9 +49,12 @@ public class AuthorizationService {
     private final ResilientIssuerGateway issuers;
     private final FraudCheck fraud;
     private final TokenServiceClient tokens;
+    private final AuthorizationMetrics metrics;
 
     public AuthorizationService(AuthorizationIntake intake, TransactionJournal journal,
-                                ResilientIssuerGateway issuers, FraudCheck fraud, TokenServiceClient tokens) {
+                                ResilientIssuerGateway issuers, FraudCheck fraud, TokenServiceClient tokens,
+                                AuthorizationMetrics metrics) {
+        this.metrics = metrics;
         this.intake = intake;
         this.journal = journal;
         this.issuers = issuers;
@@ -64,10 +67,11 @@ public class AuthorizationService {
     }
 
     public Result authorize(AuthorizationRequest request) {
-        if (request.paysByWallet()) {
-            return authorizeWallet(request);
+        Result result = request.paysByWallet() ? authorizeWallet(request) : route(intake.open(request), request, false);
+        if (!result.replayed()) {
+            metrics.record(AuthorizationMetrics.Step.REQUEST, result.transaction());
         }
-        return route(intake.open(request), request, false);
+        return result;
     }
 
     /**
@@ -140,7 +144,9 @@ public class AuthorizationService {
         }
         long start = System.nanoTime();
         IssuerOutcome outcome = issuers.verifyOtp(tx.getIssuerId(), new OtpVerifyRequest(transactionId, otp));
-        return record(transactionId, outcome, elapsedMs(start));
+        SwitchTransaction decided = record(transactionId, outcome, elapsedMs(start));
+        metrics.record(AuthorizationMetrics.Step.OTP, decided);
+        return decided;
     }
 
     private SwitchTransaction record(UUID transactionId, IssuerOutcome outcome, long latencyMs) {
