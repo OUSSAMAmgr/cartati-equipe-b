@@ -13,6 +13,8 @@ RUN --mount=type=cache,target=/root/.m2 \
  && mvn -q -B -f /socle/cartati-commons/pom.xml install -DskipTests
 # 2. Le service. Les tests tournent en CI (mvn verify), pas ici.
 COPY pom.xml ./
+# Le pom parent liste tous les modules : le pom de l'autre suffit à Maven (-pl token-service -am), pas ses sources
+COPY switch-service/pom.xml ./switch-service/pom.xml
 COPY token-service ./token-service
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -q -B -pl token-service -am package -DskipTests \
