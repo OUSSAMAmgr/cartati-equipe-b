@@ -213,6 +213,19 @@ Clés Redis `cartati:switch:fraud:*:<empreinte>` : empreinte = HMAC-SHA256 du PA
 (base64, 32 octets, **obligatoire**, dans `.env`), jamais le PAN. Redis indisponible : vélocité et pays sautés
 (fail-open), le montant reste contrôlé. Métrique `cartati_switch_fraud_refusals_total{rule}`.
 
+## token-service (portefeuille mobile, L15)
+- Port 8084, Swagger UI : http://localhost:8084/swagger-ui.html. Package `com.cartati.token`, base `cartati_token`.
+- **Vault** (table `tokens`) : un token de 16 chiffres (plage réservée `990000`, clé de Luhn valide, absente de
+  la table BIN du switch) par carte et par téléphone. PAN **chiffré AES-256-GCM** (`PAN_ENCRYPTION_KEY`),
+  empreinte HMAC (`PAN_HMAC_KEY`), PAN masqué pour l'affichage ; jamais de CVV. Le téléphone ne voit que le token.
+- `POST /api/token/tokens` (provisioning) : jeton de service de **`issuer-service` uniquement**
+  (`cartati.token.provisioning-clients`), idempotent sur (carte, téléphone) grâce à l'index unique partiel
+  `uk_tokens_active_card_device` (deux demandes simultanées → un seul token, testé). `userId` = porteur.
+- `GET /api/token/tokens` : le porteur (CLIENT) voit ses tokens ; émetteur, ADMIN, AGENT : tous (`cardId`).
+- `DELETE /api/token/tokens/{token}` : porteur propriétaire ou émetteur → `SUSPENDED` (définitif, idempotent) ;
+  un nouveau provisioning crée un nouveau token.
+- Clés manquantes : le service refuse de démarrer (message explicite), aucune valeur par défaut.
+
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
 (`CARTATI_SECURITY_JWT_JWKSETURI`, défaut `http://localhost:8080/.well-known/jwks.json` via la gateway).
