@@ -211,4 +211,47 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
                 .andExpect(status().isNoContent())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
     }
+
+    @Test
+    void clearing_files_follow_the_contract() throws Exception {
+        String created = mvc.perform(post("/api/switch/clearing/files").with(TestJwt.user("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"businessDate\":\"2025-04-01\",\"issuerId\":\"BANK_C\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(openApi().isValid(SWITCH_SPEC))
+                .andReturn().getResponse().getContentAsString();
+        String fileId = json.readTree(created).get(0).get("fileId").asText();
+
+        mvc.perform(post("/api/switch/clearing/files").with(TestJwt.user("TEACHER"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"businessDate\":\"2025-04-02\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(get("/api/switch/clearing/files").param("businessDate", "2025-04-01").with(TestJwt.acquirer()))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(get("/api/switch/clearing/files/" + fileId).with(TestJwt.acquirer()))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(get("/api/switch/clearing/files/" + fileId + "/content").with(TestJwt.acquirer())
+                        .accept("text/csv"))
+                .andExpect(status().isOk())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(get("/api/switch/clearing/files/" + UUID.randomUUID()).with(TestJwt.user("ADMIN")))
+                .andExpect(status().isNotFound())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(post("/api/switch/clearing/files").with(TestJwt.user("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"businessDate\":\"2099-01-01\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(post("/api/switch/clearing/files").with(TestJwt.user("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"businessDate\":\"2025-04-01\",\"issuerId\":\"BANK_Z\"}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+        mvc.perform(post("/api/switch/clearing/files").with(TestJwt.acquirer())
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+    }
 }

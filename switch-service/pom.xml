@@ -60,6 +60,11 @@
             <artifactId>spring-kafka</artifactId>
         </dependency>
         <dependency>
+            <!-- Compensation du soir (lot L14) : job Spring Batch, dépôt des jobs dans la base du switch (Flyway) -->
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-batch</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
         </dependency>
