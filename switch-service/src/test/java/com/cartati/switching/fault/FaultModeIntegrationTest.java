@@ -144,6 +144,27 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
         assertThat(issuerCalls()).isZero();
         // Les autres émetteurs ne sont pas touchés
         assertThat(circuitBreakers.circuitBreaker("BANK_DOWN").getState()).isEqualTo(CircuitBreaker.State.CLOSED);
+
+        // La console voit le circuit ouvert et la panne qui l'a provoqué
+        authorize(SwitchFixtures.request(UUID.randomUUID(), 1250))
+                .andExpect(jsonPath("$.refusalCode").value("BANQUE_INDISPONIBLE"));
+        mvc.perform(get("/api/switch/admin/circuits").with(TestJwt.user("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.issuerId == 'BANK_C')].state").value("OPEN"))
+                .andExpect(jsonPath("$[?(@.issuerId == 'BANK_C')].faultMode.mode").value("BANK_DOWN"))
+                .andExpect(jsonPath("$[?(@.issuerId == 'BANK_C')].notPermittedCalls").value(org.hamcrest.Matchers
+                        .contains(org.hamcrest.Matchers.greaterThanOrEqualTo(1))))
+                .andExpect(jsonPath("$[?(@.issuerId == 'BANK_DOWN')].state").value("CLOSED"))
+                .andExpect(jsonPath("$[?(@.issuerId == 'BANK_DOWN')].faultMode").isEmpty());
+    }
+
+    @Test
+    void circuits_are_read_by_teacher_and_admin_only() throws Exception {
+        mvc.perform(get("/api/switch/admin/circuits").with(TEACHER))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].bulkheadMax").isNumber());
+        mvc.perform(get("/api/switch/admin/circuits").with(TestJwt.acquirer())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/switch/admin/circuits").with(TestJwt.user("MERCHANT"))).andExpect(status().isForbidden());
     }
 
     @Test
