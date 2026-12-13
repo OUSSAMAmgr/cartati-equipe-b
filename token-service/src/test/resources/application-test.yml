@@ -1,0 +1,12 @@
+# Base : PostgreSQL Testcontainers (PostgresIntegrationTest, @ServiceConnection). Pas d'Eureka en test.
+eureka:
+  client:
+    enabled: false
+
+cartati:
+  token:
+    # Clés de test seulement ; en vrai : PAN_ENCRYPTION_KEY, PAN_HMAC_KEY, CRYPTOGRAM_KEY
+    crypto:
+      pan-encryption-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      pan-hmac-key: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+      cryptogram-key: AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=

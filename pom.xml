@@ -22,7 +22,8 @@
     <modules>
         <!-- switch-service : routage BIN, journal, timeout et reversal, anti-fraude, compensation, mode panne -->
         <module>switch-service</module>
-        <!-- Ajouté au lot L15 : token-service (portefeuille mobile : token ↔ PAN, cryptogramme, anti-rejeu) -->
+        <!-- token-service (lot L15) : portefeuille mobile, token ↔ PAN chiffré, cryptogramme, anti-rejeu -->
+        <module>token-service</module>
     </modules>
 
     <properties>
