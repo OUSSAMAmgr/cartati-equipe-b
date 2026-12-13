@@ -133,6 +133,12 @@ mode panne compris. Événements Kafka : spans producteur (relais de l'outbox) e
 `MANAGEMENT_OTLP_TRACING_ENDPOINT` (Compose : `http://jaeger:4318/v1/traces`). Test :
 `AuthorizationTracingIntegrationTest`.
 
+Métriques (L16, dashboard Grafana du socle « CARTATI · Vue d'ensemble des paiements ») :
+`cartati_switch_authorizations_total{issuer, channel, step=REQUEST|OTP, status, refusal_code, pending_reason}`
+(`AuthorizationMetrics` : une issue par transaction et par étape, rejeux non comptés, refus sans appel à
+l'émetteur compris), `cartati_switch_fraud_refusals_total{rule}`, Resilience4j (`resilience4j_circuitbreaker_*`,
+`_bulkhead_*`, `_timelimiter_*`), lag des consommateurs Kafka, outbox (`cartati_outbox_*`, commons).
+
 ### Événements Kafka (contrat `events.yaml`)
 - Outbox transactionnelle de `cartati-commons` (tables `outbox_events`, `processed_events`, migration V3) :
   chaque changement du journal (décision, timeout, refus) écrit un `PaymentStatusChanged` (`source: SWITCH`) sur
