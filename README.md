@@ -226,6 +226,30 @@ Clés Redis `cartati:switch:fraud:*:<empreinte>` : empreinte = HMAC-SHA256 du PA
   un nouveau provisioning crée un nouveau token.
 - Clés manquantes : le service refuse de démarrer (message explicite), aucune valeur par défaut.
 
+### Cryptogramme et anti-rejeu (CFL-45)
+- `POST /api/token/tokens/{token}/cryptograms` (porteur propriétaire) : ATC incrémenté **sous verrou de la ligne
+  du token** (`SELECT ... FOR UPDATE`, deux demandes simultanées → deux ATC distincts), cryptogramme =
+  `HMAC-SHA256(token, montant, devise, ATC, horodatage)` avec `CRYPTOGRAM_KEY`, base64url, **valable 60 s**.
+  La valeur n'est pas stockée (table `cryptograms` : données signées, recalcul à la vérification).
+- `POST /api/token/detokenize` (jeton de service de **`switch-service` uniquement**, absent de la gateway) :
+  token actif → HMAC recalculé pour CE montant (`CRYPTOGRAMME_INVALIDE`) → expiration (`CRYPTOGRAMME_EXPIRE`) →
+  consommation atomique `UPDATE cryptograms SET used_at = ... WHERE used_at IS NULL` (`CRYPTOGRAMME_REJOUE` ;
+  8 appels simultanés → 1 succès, testé) → ATC strictement croissant `UPDATE tokens SET last_accepted_atc = :atc
+  WHERE last_accepted_atc < :atc` (un QR plus ancien qu'un QR déjà payé → `CRYPTOGRAMME_REJOUE`). Même
+  `transactionId` déjà servi → même réponse. Réponse : PAN, expiration, jamais de CVV.
+
+### Paiement WALLET dans le switch
+1. Même `transactionId` déjà au journal → réponse rejouée **sans rappeler le token-service** (empreinte calculée
+   sur le QR : token, ATC, cryptogramme).
+2. Détokenisation (`cartati.switch.token-service`, `TOKEN_SERVICE_URL`, défaut `lb://token-service`) : 1 s de
+   lecture, 0,5 s de connexion, circuit breaker `token-service` (seules les pannes comptent), pas de Retry
+   (l'appel consomme le cryptogramme).
+3. Refus du token-service (422, 404) → **REFUSEE / FRAUDE_SUSPECTEE**, émetteur `TOKEN_SERVICE`, PAN masqué =
+   token masqué, **l'émetteur n'est jamais appelé**. Token-service en panne, lent ou circuit ouvert →
+   REFUSEE / BANQUE_INDISPONIBLE (aucun débit possible).
+4. Sinon : la carte retrouvée suit le chemin normal (routage BIN, anti-fraude, émetteur) avec `tokenized: true`
+   et sans CVV.
+
 ### JWT sans le socle complet
 Le service valide les JWT de user-service (cartati-commons) en lisant son JWKS
 (`CARTATI_SECURITY_JWT_JWKSETURI`, défaut `http://localhost:8080/.well-known/jwks.json` via la gateway).

@@ -222,7 +222,8 @@ class ClearingIntegrationTest extends PostgresIntegrationTest {
 
     @Test
     void without_a_date_the_running_day_is_covered_up_to_now() throws Exception {
-        Instant before = Instant.now();
+        // L'horloge du service est à la microseconde (ClockConfig) : borne basse tronquée de même
+        Instant before = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
         MvcResult result = run("{}", TestJwt.user("TEACHER")).andExpect(status().isCreated()).andReturn();
         JsonNode file = json.readTree(result.getResponse().getContentAsString()).get(0);
 

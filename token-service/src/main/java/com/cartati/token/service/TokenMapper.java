@@ -11,6 +11,6 @@ final class TokenMapper {
 
     static TokenView toView(PaymentToken token) {
         return new TokenView(token.getToken(), token.getCardId(), token.getDeviceId(), token.getMaskedPan(),
-                token.getStatus(), null, token.getCreatedAt());
+                token.getStatus(), token.getLastAtc(), token.getCreatedAt());
     }
 }

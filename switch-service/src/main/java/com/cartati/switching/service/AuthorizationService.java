@@ -21,10 +21,12 @@ import com.cartati.switching.issuer.IssuerAuthorizationRequest;
 import com.cartati.switching.issuer.IssuerOutcome;
 import com.cartati.switching.issuer.OtpVerifyRequest;
 import com.cartati.switching.issuer.ResilientIssuerGateway;
+import com.cartati.switching.token.Detokenization;
+import com.cartati.switching.token.TokenServiceClient;
 
 /**
- * Autorisation de bout en bout côté switch : journal (EN_ATTENTE, idempotent) → anti-fraude → émetteur
- * (résilient) → journal. Une règle anti-fraude déclenchée refuse (FRAUDE_SUSPECTEE) sans appeler l'émetteur.
+ * Autorisation de bout en bout côté switch : journal (EN_ATTENTE, idempotent) → [WALLET : détokenisation et
+ * anti-rejeu par le token-service] → anti-fraude → émetteur (résilient) → journal. Une règle anti-fraude déclenchée refuse (FRAUDE_SUSPECTEE) sans appeler l'émetteur.
  * <p>
  * Volontairement SANS {@code @Transactional} : une transaction ouverte pendant l'appel à l'émetteur (jusqu'à
  * 5 s) tiendrait une connexion du pool et un verrou ; chaque écriture du journal est sa propre transaction
@@ -46,13 +48,15 @@ public class AuthorizationService {
     private final TransactionJournal journal;
     private final ResilientIssuerGateway issuers;
     private final FraudCheck fraud;
+    private final TokenServiceClient tokens;
 
     public AuthorizationService(AuthorizationIntake intake, TransactionJournal journal,
-                                ResilientIssuerGateway issuers, FraudCheck fraud) {
+                                ResilientIssuerGateway issuers, FraudCheck fraud, TokenServiceClient tokens) {
         this.intake = intake;
         this.journal = journal;
         this.issuers = issuers;
         this.fraud = fraud;
+        this.tokens = tokens;
     }
 
     /** @param replayed vrai si la réponse est celle, stockée, d'une demande déjà reçue */
@@ -60,7 +64,43 @@ public class AuthorizationService {
     }
 
     public Result authorize(AuthorizationRequest request) {
-        AuthorizationIntake.Intake opened = intake.open(request);
+        if (request.paysByWallet()) {
+            return authorizeWallet(request);
+        }
+        return route(intake.open(request), request, false);
+    }
+
+    /**
+     * Paiement WALLET : doublon (même transactionId) → réponse du journal, SANS rappeler le token-service ;
+     * sinon détokenisation (anti-rejeu) AVANT l'émetteur. QR rejoué, falsifié, expiré ou token inactif →
+     * REFUSEE FRAUDE_SUSPECTEE, l'émetteur n'est jamais appelé et le solde jamais touché.
+     */
+    private Result authorizeWallet(AuthorizationRequest request) {
+        Optional<AuthorizationIntake.Intake> known = intake.replayIfKnown(request);
+        if (known.isPresent()) {
+            return route(known.get(), request, true);
+        }
+        Detokenization outcome = tokens.detokenize(request.transactionId(), request.amount(), request.wallet());
+        return switch (outcome) {
+            case Detokenization.Accepted accepted -> {
+                AuthorizationRequest withCard = request.withDetokenizedCard(accepted.card());
+                yield route(intake.open(withCard), withCard, true);
+            }
+            case Detokenization.Refused refused -> {
+                log.info("Paiement WALLET refusé par le token-service ({}) : FRAUDE_SUSPECTEE sans appel à l'émetteur",
+                        refused.code());
+                yield replayedOr(intake.openRefused(request, RefusalCode.FRAUDE_SUSPECTEE));
+            }
+            case Detokenization.Unavailable unavailable ->
+                    replayedOr(intake.openRefused(request, RefusalCode.BANQUE_INDISPONIBLE));
+        };
+    }
+
+    private static Result replayedOr(AuthorizationIntake.Intake opened) {
+        return new Result(opened.transaction(), !opened.fresh());
+    }
+
+    private Result route(AuthorizationIntake.Intake opened, AuthorizationRequest request, boolean tokenized) {
         if (!opened.fresh()) {
             log.info("Demande déjà reçue : réponse du journal rejouée ({})", opened.transaction().getStatus());
             return new Result(opened.transaction(), true);
@@ -76,7 +116,7 @@ public class AuthorizationService {
         }
         IssuerAuthorizationRequest forward = new IssuerAuthorizationRequest(request.transactionId(),
                 request.amount(), request.currencyOrDefault(), request.channel(), request.merchantId(),
-                request.merchantName(), request.merchantCountry(), request.card(), false, request.requestedAt());
+                request.merchantName(), request.merchantCountry(), request.card(), tokenized, request.requestedAt());
         long start = System.nanoTime();
         IssuerOutcome outcome = issuers.authorize(tx.getIssuerId(), forward);
         long latencyMs = elapsedMs(start);

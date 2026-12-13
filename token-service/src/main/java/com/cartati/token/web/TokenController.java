@@ -17,9 +17,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.cartati.token.dto.CryptogramRequest;
+import com.cartati.token.dto.CryptogramView;
 import com.cartati.token.dto.ProvisioningRequest;
 import com.cartati.token.dto.TokenView;
 import com.cartati.token.service.Caller;
+import com.cartati.token.service.CryptogramService;
 import com.cartati.token.service.TokenVaultService;
 
 /**
@@ -31,9 +34,11 @@ import com.cartati.token.service.TokenVaultService;
 public class TokenController {
 
     private final TokenVaultService vault;
+    private final CryptogramService cryptograms;
 
-    public TokenController(TokenVaultService vault) {
+    public TokenController(TokenVaultService vault, CryptogramService cryptograms) {
         this.vault = vault;
+        this.cryptograms = cryptograms;
     }
 
     @PostMapping
@@ -53,5 +58,13 @@ public class TokenController {
     public ResponseEntity<Void> suspend(@PathVariable String token) {
         vault.suspend(token, Caller.current());
         return ResponseEntity.noContent().build();
+    }
+
+    /** Cryptogramme à usage unique (contenu du QR), pour le porteur propriétaire du token. */
+    @PostMapping("/{token}/cryptograms")
+    @PreAuthorize("hasRole('CLIENT')")
+    public ResponseEntity<CryptogramView> cryptogram(@PathVariable String token,
+                                                     @Valid @RequestBody CryptogramRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(cryptograms.generate(token, request, Caller.current()));
     }
 }

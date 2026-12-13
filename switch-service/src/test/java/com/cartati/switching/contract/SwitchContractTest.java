@@ -41,12 +41,50 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
 
     private static final OpenApiInteractionValidator SWITCH_SPEC = Contracts.validator("switch.yaml");
     private static final OpenApiInteractionValidator ISSUER_SPEC = Contracts.validator("issuer.yaml");
+    private static final OpenApiInteractionValidator TOKEN_SPEC = Contracts.validator("token.yaml");
 
     @AfterEach
     void requests_sent_to_the_issuer_follow_its_contract() {
         for (ServeEvent event : ISSUER.getAllServeEvents()) {
             Contracts.assertValid("requête du switch vers l'émetteur " + event.getRequest().getUrl(),
                     ISSUER_SPEC.validateRequest(Contracts.toRequest(event.getRequest())));
+        }
+        for (ServeEvent event : TOKENS.getAllServeEvents()) {
+            Contracts.assertValid("requête du switch vers le token-service " + event.getRequest().getUrl(),
+                    TOKEN_SPEC.validateRequest(Contracts.toRequest(event.getRequest())));
+        }
+    }
+
+    @Test
+    void wallet_payments_follow_the_contracts() throws Exception {
+        UUID tx = UUID.randomUUID();
+        // Réponses du token-service simulé, elles-mêmes validées contre token.yaml
+        String detokenized = "{\"transactionId\":\"" + tx + "\",\"cardId\":\"" + UUID.randomUUID()
+                + "\",\"card\":{\"pan\":\"" + SwitchFixtures.BANK_C_PAN + "\",\"expiryMonth\":12,\"expiryYear\":2030}}";
+        TOKENS.stubFor(WireMock.post(urlEqualTo("/api/token/detokenize"))
+                .withRequestBody(WireMock.matchingJsonPath("$.transactionId", WireMock.equalTo(tx.toString())))
+                .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json").withBody(detokenized)));
+        issuerAnswers(tx, authorized(tx));
+        String cryptogram = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd";
+        authorize(SwitchFixtures.walletRequest(tx, 1250, cryptogram, 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AUTORISEE"))
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+
+        UUID replayed = UUID.randomUUID();
+        TOKENS.stubFor(WireMock.post(urlEqualTo("/api/token/detokenize"))
+                .withRequestBody(WireMock.matchingJsonPath("$.transactionId", WireMock.equalTo(replayed.toString())))
+                .willReturn(aResponse().withStatus(422).withHeader("Content-Type", "application/problem+json")
+                        .withBody("{\"status\":422,\"code\":\"CRYPTOGRAMME_REJOUE\"}")));
+        authorize(SwitchFixtures.walletRequest(replayed, 1250, cryptogram, 1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refusalCode").value("FRAUDE_SUSPECTEE"))
+                .andExpect(openApi().isValid(SWITCH_SPEC));
+
+        for (ServeEvent event : TOKENS.getAllServeEvents()) {
+            Contracts.assertValid("réponse simulée du token-service",
+                    TOKEN_SPEC.validateResponse("/api/token/detokenize", com.atlassian.oai.validator.model.Request.Method.POST,
+                            Contracts.toResponse(event.getResponse())));
         }
     }
 
