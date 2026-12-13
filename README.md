@@ -125,6 +125,14 @@ Circuit (fenêtre de 20 appels, au moins 10) : ≥ 50 % d'échecs → OUVERT 10 
 (un émetteur en panne ne rend pas le switch « unhealthy »). Métriques : `/actuator/prometheus`
 (`resilience4j_circuitbreaker_state`...). Pas de Retry : l'incertitude est levée par le reversal.
 
+### Traçage distribué (L16, config dans cartati-commons)
+Chaque autorisation continue la trace de l'acquéreur (`traceparent` W3C) et la prolonge jusqu'à l'émetteur ; le
+`transactionId` est en tag des spans et en baggage. L'appel à l'émetteur part d'un thread virtuel (TimeLimiter) :
+l'exécuteur `issuerCallExecutor` est enveloppé par `TracingExecutors.propagating` (`IssuerCallConfig`), doublon du
+mode panne compris. Événements Kafka : spans producteur (relais de l'outbox) et consommateur. Export par
+`MANAGEMENT_OTLP_TRACING_ENDPOINT` (Compose : `http://jaeger:4318/v1/traces`). Test :
+`AuthorizationTracingIntegrationTest`.
+
 ### Événements Kafka (contrat `events.yaml`)
 - Outbox transactionnelle de `cartati-commons` (tables `outbox_events`, `processed_events`, migration V3) :
   chaque changement du journal (décision, timeout, refus) écrit un `PaymentStatusChanged` (`source: SWITCH`) sur
