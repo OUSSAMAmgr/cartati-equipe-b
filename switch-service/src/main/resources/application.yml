@@ -1,0 +1,141 @@
+server:
+  # Arrêt gracieux : les requêtes en cours se terminent avant l'arrêt du conteneur
+  shutdown: graceful
+  port: 8083
+
+spring:
+  application:
+    name: switch-service
+  # Threads virtuels (Java 21) : le switch passe son temps à attendre les émetteurs, sans épuiser ses threads
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:15434/cartati_switch}
+    username: ${DB_USERNAME:cartati}
+    password: ${DB_PASSWORD}
+    # Pool (CFL-50) : les threads virtuels ne limitent plus la concurrence, le pool le fait. 20 connexions par
+    # réplique (2 répliques = 40, sous les 100 de PostgreSQL) ; une requête attend une connexion 3 s au plus
+    # (30 s par défaut) : sous une surcharge, mieux vaut un échec rapide, que le client rejoue (idempotent).
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      minimum-idle: 5
+      connection-timeout: 3000
+  jpa:
+    # Le schéma est géré par Flyway (db/migration) ; Hibernate vérifie seulement qu'il correspond aux entités.
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  batch:
+    # Compensation (lot L14) : le job est lancé par le batch du soir ou la console, jamais au démarrage
+    job:
+      enabled: false
+    jdbc:
+      # Tables BATCH_* créées par Flyway (V8), comme le reste du schéma
+      initialize-schema: never
+      # Deux répliques peuvent lancer le job en même temps : pas de SERIALIZABLE (échecs de sérialisation PostgreSQL)
+      isolation-level-for-create: read-committed
+  kafka:
+    # Local : socle démarré (localhost:9092) ; Compose : SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka:19092.
+    # acks=all, idempotence, DLT et outbox : cartati-commons (CartatiKafkaAutoConfiguration)
+    bootstrap-servers: localhost:9092
+    consumer:
+      group-id: ${spring.application.name}
+  data:
+    redis:
+      # Local : socle démarré (localhost:6379) ; Compose : SPRING_DATA_REDIS_HOST=redis et SPRING_DATA_REDIS_PASSWORD
+      host: localhost
+      port: 6379
+      # Court : un Redis figé ne doit pas consommer le budget de 10 s de l'acquéreur (fail-open vers la base)
+      timeout: 300ms
+      connect-timeout: 300ms
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  health:
+    redis:
+      # Redis en panne ne rend pas le switch « malade » : le routage lit alors la base (fail-open)
+      enabled: false
+  endpoint:
+    health:
+      # /actuator/health/liveness et /actuator/health/readiness (sondes du HEALTHCHECK Docker)
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+# Validation des JWT par cartati-commons : JWKS de user-service (CARTATI_SECURITY_JWT_JWKSETURI),
+# ou clé publique fixe (CARTATI_SECURITY_JWT_PUBLICKEY) pour travailler sans le socle.
+
+
+cartati:
+  switch:
+    # Durée de vie d'une entrée du cache Redis BIN → émetteur
+    bin-cache-ttl: PT10M
+    # Budget B→C du contrat (x-timeout-ms 5000) : TimeLimiter et timeout de lecture ; A attend le switch 10 s
+    issuer-timeout: PT5S
+    issuer-connect-timeout: PT1S
+    # Émetteurs (identifiant de bin_ranges → URL). Défaut : Eureka ; local : ISSUER_URL=http://localhost:8085 (stub)
+    issuers:
+      BANK_C:
+        base-url: ${ISSUER_URL:lb://issuer-service}
+    # Paiements WALLET (lot L15) : détokenisation et anti-rejeu avant l'émetteur. Budget du contrat : 1 s.
+    # Défaut : Eureka ; local : TOKEN_SERVICE_URL=http://localhost:8084
+    token-service:
+      base-url: ${TOKEN_SERVICE_URL:lb://token-service}
+      timeout: PT1S
+      connect-timeout: PT0.5S
+    # Anti-fraude (lot L11) : refus FRAUDE_SUSPECTEE avant l'émetteur. Compteurs Redis par empreinte HMAC de la
+    # carte (clé SWITCH_CARD_HASH_KEY obligatoire, base64 32 octets : jamais de PAN dans Redis).
+    fraud:
+      card-hash-key: ${SWITCH_CARD_HASH_KEY:}
+      # Vélocité : au plus 20 demandes par carte et par minute (chaque tentative compte)
+      velocity-max: 20
+      velocity-window: PT1M
+      # Montant inhabituel : au-delà de 10 000,00 MAD (centimes)
+      unusual-amount: 1000000
+      # Pays incohérent : une carte vue dans un pays ne paie pas dans un autre pendant 1 h
+      country-window: PT1H
+    # Compensation (lot L14) : journée D = [D-1 23:00Z, D 23:00Z) ; batch planifié juste après la coupure (UTC),
+    # un fichier CSV par émetteur, annoncé sur Kafka (clearing.file.ready)
+    clearing:
+      schedule-enabled: true
+      cron: "0 1 23 * * *"
+      cutoff: "23:00"
+      chunk-size: 500
+
+# Résilience par émetteur (une instance par identifiant d'émetteur, config « default »). Le TimeLimiter est
+# construit depuis cartati.switch.issuer-timeout. Pas d'indicateur de santé : un circuit ouvert vers un
+# émetteur ne doit pas rendre le switch « unhealthy » (autoheal le relancerait pour rien).
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        automatic-transition-from-open-to-half-open-enabled: true
+        permitted-number-of-calls-in-half-open-state: 3
+        # Timeouts, 5xx, connexion refusée = échecs ; un refus 4xx de l'émetteur n'en est pas un
+        record-failure-predicate: com.cartati.switching.issuer.IssuerFailurePredicate
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        # Au plus 50 appels simultanés par émetteur ; au-delà refus immédiat (BANQUE_INDISPONIBLE)
+        max-concurrent-calls: 50
+        max-wait-duration: 0
