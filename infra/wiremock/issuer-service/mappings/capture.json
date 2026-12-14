@@ -1,0 +1,15 @@
+{
+  "name": "capture-acceptee",
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "url": "/api/issuer/captures"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\n  \"transactionId\": \"{{jsonPath request.body '$.transactionId'}}\",\n  \"status\": \"CAPTUREE\",\n  \"capturedAmount\": {{jsonPath request.body '$.amount'}},\n  \"capturedAt\": \"{{now}}\"\n}"
+  }
+}

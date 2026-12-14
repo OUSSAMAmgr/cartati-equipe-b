@@ -1,0 +1,46 @@
+# Base : PostgreSQL Testcontainers (PostgresIntegrationTest, @ServiceConnection). Pas d'Eureka en test.
+eureka:
+  client:
+    enabled: false
+
+# Sans Kafka par défaut : les événements restent dans outbox_events (vérifiés par les tests), aucun consommateur
+# ne démarre, aucun topic n'est créé. KafkaIntegrationTest réactive tout contre un vrai Kafka (Testcontainers).
+spring:
+  # Redis Testcontainers sur une machine chargée : 300 ms (production) donnait des échecs aléatoires du
+  # nettoyage des compteurs ; aucun test ne s'appuie sur ce délai (le fail-open est testé sans Redis réel)
+  data:
+    redis:
+      timeout: 2s
+  kafka:
+    admin:
+      auto-create: false
+    listener:
+      auto-startup: false
+cartati:
+  kafka:
+    outbox:
+      relay-enabled: false
+  # Relance des reversals appelée explicitement par les tests (TransactionJournal.retryUnacknowledgedReversals)
+  switch:
+    reversal:
+      retry-enabled: false
+    # Compensation lancée explicitement par les tests (ClearingService)
+    clearing:
+      schedule-enabled: false
+    # Clé de test seulement (32 octets à zéro) ; en vrai : SWITCH_CARD_HASH_KEY
+    fraud:
+      card-hash-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+
+# Circuit rapide à ouvrir et qui reste ouvert pendant un test (remis à zéro avant chaque test d'émetteur)
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 4
+        minimum-number-of-calls: 4
+        wait-duration-in-open-state: 60s
+        automatic-transition-from-open-to-half-open-enabled: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: 2
