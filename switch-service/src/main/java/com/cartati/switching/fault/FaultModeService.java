@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.cartati.switching.config.SwitchProperties;
 
 /**
- * Pannes injectées par l'enseignant, stockées en base (partagées par les répliques du switch).
+ * Pannes injectées par le testeur de résilience, stockées en base (partagées par les répliques du switch).
  * <p>
  * Chaque autorisation consulte {@link #activeFor} : pour ne pas ajouter une requête SQL par paiement, chaque
  * réplique garde une copie lue au plus toutes les {@code cartati.switch.fault-refresh} (1 s). La réplique qui

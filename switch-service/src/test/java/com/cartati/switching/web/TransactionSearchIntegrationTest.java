@@ -53,7 +53,7 @@ class TransactionSearchIntegrationTest extends IssuerStubIntegrationTest {
                 .andExpect(jsonPath("$.content[0].maskedPan").value(org.hamcrest.Matchers.containsString("******")));
 
         mvc.perform(get("/api/switch/transactions").param("merchantId", merchantId).param("status", "REFUSEE")
-                        .with(TestJwt.user("TEACHER")))
+                        .with(TestJwt.user("RESILIENCE_TESTER")))
                 .andExpect(jsonPath("$.content", hasSize(1)))
                 .andExpect(jsonPath("$.content[*].refusalCode", everyItem(is("SOLDE_INSUFFISANT"))));
     }

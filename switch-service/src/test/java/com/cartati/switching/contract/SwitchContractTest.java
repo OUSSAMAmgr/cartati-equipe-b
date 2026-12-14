@@ -121,7 +121,7 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
         mvc.perform(get("/api/switch/transactions").param("status", "AUTORISEE").param("merchantId", "MERCHANT-1")
-                        .param("size", "5").with(TestJwt.user("TEACHER")))
+                        .param("size", "5").with(TestJwt.user("RESILIENCE_TESTER")))
                 .andExpect(status().isOk())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
     }
@@ -228,12 +228,12 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
 
     @Test
     void fault_mode_administration_follows_the_contract() throws Exception {
-        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("RESILIENCE_TESTER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\",\"delayMs\":200,\"durationSeconds\":60}"))
                 .andExpect(status().isOk())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
-        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("RESILIENCE_TESTER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"issuerId\":\"ALL\",\"mode\":\"NONE\"}"))
                 .andExpect(status().isOk())
@@ -243,12 +243,12 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
                         .content("{\"issuerId\":\"BANK_C\",\"mode\":\"BANK_DOWN\"}"))
                 .andExpect(status().isForbidden())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
-        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("RESILIENCE_TESTER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
-        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER"))
+        mvc.perform(post("/api/switch/admin/fault-mode").with(TestJwt.user("RESILIENCE_TESTER"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"issuerId\":\"BANK_C\",\"mode\":\"LOST_RESPONSE\"}"))
                 .andExpect(status().isOk());
@@ -256,7 +256,7 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].mode").value("LOST_RESPONSE"))
                 .andExpect(openApi().isValid(SWITCH_SPEC));
-        mvc.perform(delete("/api/switch/admin/fault-mode").with(TestJwt.user("TEACHER")))
+        mvc.perform(delete("/api/switch/admin/fault-mode").with(TestJwt.user("RESILIENCE_TESTER")))
                 .andExpect(status().isNoContent())
                 .andExpect(openApi().isValid(SWITCH_SPEC));
     }
@@ -271,7 +271,7 @@ class SwitchContractTest extends IssuerStubIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         String fileId = json.readTree(created).get(0).get("fileId").asText();
 
-        mvc.perform(post("/api/switch/clearing/files").with(TestJwt.user("TEACHER"))
+        mvc.perform(post("/api/switch/clearing/files").with(TestJwt.user("RESILIENCE_TESTER"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"businessDate\":\"2025-04-02\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.length()").value(2))

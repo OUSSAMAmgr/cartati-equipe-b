@@ -175,7 +175,7 @@ class ClearingIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].fileId").value(second.get("fileId").asText()))
                 .andExpect(jsonPath("$[1].fileId").value(first.get("fileId").asText()));
-        mvc.perform(get("/api/switch/clearing/files/" + first.get("fileId").asText()).with(TestJwt.user("TEACHER")))
+        mvc.perform(get("/api/switch/clearing/files/" + first.get("fileId").asText()).with(TestJwt.user("RESILIENCE_TESTER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.checksum").value(first.get("checksum").asText()));
     }
@@ -224,7 +224,7 @@ class ClearingIntegrationTest extends PostgresIntegrationTest {
     void without_a_date_the_running_day_is_covered_up_to_now() throws Exception {
         // L'horloge du service est à la microseconde (ClockConfig) : borne basse tronquée de même
         Instant before = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS);
-        MvcResult result = run("{}", TestJwt.user("TEACHER")).andExpect(status().isCreated()).andReturn();
+        MvcResult result = run("{}", TestJwt.user("RESILIENCE_TESTER")).andExpect(status().isCreated()).andReturn();
         JsonNode file = json.readTree(result.getResponse().getContentAsString()).get(0);
 
         Instant start = Instant.parse(file.get("periodStart").asText());
@@ -246,7 +246,7 @@ class ClearingIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
-    void only_admin_and_teacher_produce_files_and_services_only_read_them() throws Exception {
+    void only_admin_and_resilience_tester_produce_files_and_services_only_read_them() throws Exception {
         run("{\"businessDate\":\"2025-03-15\"}", TestJwt.user("MERCHANT")).andExpect(status().isForbidden());
         run("{\"businessDate\":\"2025-03-15\"}", TestJwt.acquirer()).andExpect(status().isForbidden());
         mvc.perform(get("/api/switch/clearing/files").with(TestJwt.user("CLIENT"))).andExpect(status().isForbidden());

@@ -22,7 +22,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
- * Journal du switch : l'acquéreur y lit l'état d'une transaction EN_ATTENTE ; la console (ADMIN, TEACHER) le
+ * Journal du switch : l'acquéreur y lit l'état d'une transaction EN_ATTENTE ; la console (ADMIN, RESILIENCE_TESTER) le
  * consulte et le filtre.
  */
 @RestController
@@ -39,7 +39,7 @@ public class TransactionController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'RESILIENCE_TESTER')")
     @Operation(summary = "Rechercher dans le journal (console du switch), du plus récent au plus ancien")
     public TransactionPage search(@RequestParam(required = false) UUID transactionId,
                                   @RequestParam(required = false) String merchantId,
@@ -55,7 +55,7 @@ public class TransactionController {
     }
 
     @GetMapping("/{transactionId}")
-    @PreAuthorize("hasAnyRole('SERVICE', 'ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('SERVICE', 'ADMIN', 'RESILIENCE_TESTER')")
     @Operation(summary = "État d'une transaction dans le journal du switch")
     public TransactionView get(@PathVariable UUID transactionId) {
         try (TransactionContext.Scope ignored = TransactionContext.open(transactionId)) {
