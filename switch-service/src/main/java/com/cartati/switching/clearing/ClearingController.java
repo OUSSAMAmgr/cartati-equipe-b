@@ -26,7 +26,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
- * Fichiers de compensation (contrat : tag clearing). Déclenchement ADMIN ou TEACHER ; lecture aussi par les
+ * Fichiers de compensation (contrat : tag clearing). Déclenchement ADMIN ou RESILIENCE_TESTER ; lecture aussi par les
  * services (l'émetteur télécharge ses fichiers avec son jeton de service).
  */
 @RestController
@@ -45,7 +45,7 @@ public class ClearingController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'RESILIENCE_TESTER')")
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Produire les fichiers de compensation d'une journée (un par émetteur)")
     public List<ClearingFileView> run(@Valid @RequestBody(required = false) ClearingRunRequest request) {
@@ -55,7 +55,7 @@ public class ClearingController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER', 'SERVICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'RESILIENCE_TESTER', 'SERVICE')")
     @Operation(summary = "Fichiers de compensation produits, du plus récent au plus ancien")
     public List<ClearingFileView> list(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate businessDate,
@@ -64,14 +64,14 @@ public class ClearingController {
     }
 
     @GetMapping("/{fileId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER', 'SERVICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'RESILIENCE_TESTER', 'SERVICE')")
     @Operation(summary = "Description d'un fichier (totaux de contrôle, empreinte)")
     public ClearingFileView get(@PathVariable UUID fileId) {
         return ClearingFileView.of(registry.getReady(fileId));
     }
 
     @GetMapping(value = "/{fileId}/content", produces = ClearingCsv.MEDIA_TYPE)
-    @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER', 'SERVICE')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'RESILIENCE_TESTER', 'SERVICE')")
     @Operation(summary = "Contenu CSV d'un fichier")
     public ResponseEntity<String> content(@PathVariable UUID fileId) {
         ClearingFile file = registry.getReady(fileId);

@@ -106,7 +106,7 @@ racine de ce dépôt + contexte nommé `socle` pour compiler `cartati-commons` s
 
 ### Appel des émetteurs (résilience)
 `POST /api/switch/authorizations` et `POST /api/switch/authorizations/{id}/otp` (jeton de service de
-l'acquéreur), `GET /api/switch/transactions/{id}` (service, ADMIN, TEACHER). Émetteurs dans
+l'acquéreur), `GET /api/switch/transactions/{id}` (service, ADMIN, RESILIENCE_TESTER). Émetteurs dans
 `cartati.switch.issuers.<id>.base-url` : `BANK_C` = `ISSUER_URL` (défaut `lb://issuer-service` via Eureka ;
 en local `http://localhost:8085`, vrai service ou stub). Par émetteur :
 
@@ -190,17 +190,17 @@ l'émetteur compris), `cartati_switch_fraud_refusals_total{rule}`, Resilience4j 
   `downloadClearingFile`.
 - **Déclenchement** : batch planifié `ClearingScheduler` (cron `0 1 23 * * *` UTC, journée qui vient de se clore ;
   `cartati.switch.clearing.schedule-enabled=false` pour le couper) ; console `POST /api/switch/clearing/files`
-  (ADMIN, TEACHER ; `{"businessDate", "issuerId"}` facultatifs, journée en cours couverte jusqu'à maintenant).
+  (ADMIN, RESILIENCE_TESTER ; `{"businessDate", "issuerId"}` facultatifs, journée en cours couverte jusqu'à maintenant).
   Chaque déclenchement manuel produit un nouveau rang (`sequence`) ; un seul fichier planifié par émetteur et par
   journée même avec 2 répliques (index unique partiel `uk_clearing_files_scheduled`, test à 4 lancements simultanés).
-- **Lecture** (ADMIN, TEACHER, SERVICE) : `GET /api/switch/clearing/files[?businessDate=&issuerId=]`,
+- **Lecture** (ADMIN, RESILIENCE_TESTER, SERVICE) : `GET /api/switch/clearing/files[?businessDate=&issuerId=]`,
   `GET /api/switch/clearing/files/{fileId}`, `GET /api/switch/clearing/files/{fileId}/content` (`text/csv`).
   L'émetteur reçoit `clearing.file.ready` (clé = `fileId`) et télécharge le contenu avec son jeton de service.
 - Démo : `curl -X POST -H "Authorization: Bearer $ADMIN" -H 'Content-Type: application/json' -d '{}'
   http://localhost:8080/api/switch/clearing/files`.
 
-### Mode panne (enseignant)
-`POST /api/switch/admin/fault-mode` (rôle **TEACHER** seul ; `GET` aussi ADMIN ; `DELETE` lève tout) :
+### Mode panne (testeur de résilience)
+`POST /api/switch/admin/fault-mode` (rôle **RESILIENCE_TESTER** seul ; `GET` aussi ADMIN ; `DELETE` lève tout) :
 `{"issuerId":"BANK_C"|"ALL","mode":"…","delayMs":…,"durationSeconds":…}`. Pannes stockées en base
 (`fault_modes`, partagées par les répliques, relues au plus toutes les secondes), injectées par `FaultInjector`
 **sous** le TimeLimiter et le CircuitBreaker : c'est le vrai code de résilience qui réagit.
