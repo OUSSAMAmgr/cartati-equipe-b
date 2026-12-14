@@ -37,7 +37,7 @@ import io.github.resilience4j.timelimiter.TimeLimiterRegistry;
  *       s'ils réussissent. Un refus 4xx n'est pas un échec (l'émetteur répond).</li>
  *   <li>TimeLimiter : borne dure du budget B→C, quel que soit l'endroit où l'appel bloque (jeton, DNS, lecture).</li>
  * </ul>
- * Le mode panne de l'enseignant ({@link FaultInjector}) s'insère entre le TimeLimiter et le RestClient.
+ * Le mode panne du testeur de résilience ({@link FaultInjector}) s'insère entre le TimeLimiter et le RestClient.
  * <p>
  * Pas de Retry : dans un budget de 5 s, rejouer ne ferait que retarder la réponse ; l'incertitude est levée par
  * EN_ATTENTE + reversal (lot L10).

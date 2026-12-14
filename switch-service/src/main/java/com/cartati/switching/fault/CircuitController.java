@@ -22,7 +22,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 /**
  * État des circuit breakers et des bulkheads par émetteur, pour la console (contrat : tag admin). Lecture seule
  * des registres Resilience4j de {@code ResilientIssuerGateway} (mêmes instances, une par émetteur), plus la panne
- * injectée par l'enseignant. Cet état est celui de la réplique qui répond : chaque réplique a son circuit.
+ * injectée par le testeur de résilience. Cet état est celui de la réplique qui répond : chaque réplique a son circuit.
  */
 @RestController
 @RequestMapping("/api/switch/admin/circuits")
@@ -43,7 +43,7 @@ public class CircuitController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('TEACHER', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('RESILIENCE_TESTER', 'ADMIN')")
     @Operation(summary = "État des circuit breakers et des bulkheads par émetteur")
     public List<CircuitStateView> list() {
         Map<String, FaultModeView> active = faults.list().stream()

@@ -4,7 +4,7 @@ import java.time.Instant;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
-/** Panne active (contrat : FaultMode). {@code activatedBy} = identifiant (sub) de l'enseignant. */
+/** Panne active (contrat : FaultMode). {@code activatedBy} = identifiant (sub) du testeur de résilience. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record FaultModeView(
         String issuerId,
