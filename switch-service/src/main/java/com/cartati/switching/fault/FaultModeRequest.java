@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
- * Panne demandée par l'enseignant (contrat : FaultModeRequest).
+ * Panne demandée par le testeur de résilience (contrat : FaultModeRequest).
  *
  * @param issuerId        émetteur visé (ex. BANK_C) ou {@code ALL}
  * @param delayMs         obligatoire pour SLOW_BANK, ignoré sinon

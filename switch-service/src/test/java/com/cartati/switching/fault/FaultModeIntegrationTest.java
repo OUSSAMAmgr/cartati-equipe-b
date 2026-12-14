@@ -34,7 +34,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 /** Mode panne (CFL-35) : chaque panne produit, via le vrai code de résilience, le comportement documenté. */
 class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
 
-    private static final RequestPostProcessor TEACHER = TestJwt.user("TEACHER");
+    private static final RequestPostProcessor TESTER = TestJwt.user("RESILIENCE_TESTER");
 
     @Autowired
     private FaultModeRepository repository;
@@ -53,7 +53,7 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
     }
 
     private void fault(String body) throws Exception {
-        setFault(TEACHER, body).andExpect(status().isOk());
+        setFault(TESTER, body).andExpect(status().isOk());
     }
 
     private static int issuerCalls() {
@@ -61,7 +61,7 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
     }
 
     @Test
-    void only_a_teacher_injects_a_fault_an_admin_only_reads_them() throws Exception {
+    void only_a_resilience_tester_injects_a_fault_an_admin_only_reads_them() throws Exception {
         String body = "{\"issuerId\":\"BANK_C\",\"mode\":\"BANK_DOWN\"}";
         for (String role : new String[] {"ADMIN", "MERCHANT", "SERVICE"}) {
             setFault(TestJwt.user(role), body)
@@ -74,7 +74,7 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
                 .andExpect(status().isForbidden());
         assertThat(repository.count()).isZero();
 
-        setFault(TEACHER, body)
+        setFault(TESTER, body)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.issuerId").value("BANK_C"))
                 .andExpect(jsonPath("$.mode").value("BANK_DOWN"))
@@ -87,15 +87,15 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
 
     @Test
     void an_unknown_issuer_or_a_slow_bank_without_delay_is_rejected() throws Exception {
-        setFault(TEACHER, "{\"issuerId\":\"BANK_Z\",\"mode\":\"BANK_DOWN\"}")
+        setFault(TESTER, "{\"issuerId\":\"BANK_Z\",\"mode\":\"BANK_DOWN\"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MODE_PANNE_INVALIDE"));
-        setFault(TEACHER, "{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\"}")
+        setFault(TESTER, "{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("MODE_PANNE_INVALIDE"));
-        setFault(TEACHER, "{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\",\"delayMs\":60001}")
+        setFault(TESTER, "{\"issuerId\":\"BANK_C\",\"mode\":\"SLOW_BANK\",\"delayMs\":60001}")
                 .andExpect(status().isBadRequest());
-        setFault(TEACHER, "{\"issuerId\":\"BANK_C\",\"mode\":\"ON_FIRE\"}")
+        setFault(TESTER, "{\"issuerId\":\"BANK_C\",\"mode\":\"ON_FIRE\"}")
                 .andExpect(status().isBadRequest());
         assertThat(repository.count()).isZero();
     }
@@ -159,8 +159,8 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
     }
 
     @Test
-    void circuits_are_read_by_teacher_and_admin_only() throws Exception {
-        mvc.perform(get("/api/switch/admin/circuits").with(TEACHER))
+    void circuits_are_read_by_resilience_tester_and_admin_only() throws Exception {
+        mvc.perform(get("/api/switch/admin/circuits").with(TESTER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].bulkheadMax").isNumber());
         mvc.perform(get("/api/switch/admin/circuits").with(TestJwt.acquirer())).andExpect(status().isForbidden());
@@ -212,15 +212,15 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
         issuerAnswers(id, authorized(id));
         authorize(SwitchFixtures.request(id, 1250)).andExpect(jsonPath("$.status").value("AUTORISEE"));
 
-        mvc.perform(delete("/api/switch/admin/fault-mode").with(TEACHER)).andExpect(status().isNoContent());
-        mvc.perform(get("/api/switch/admin/fault-mode").with(TEACHER))
+        mvc.perform(delete("/api/switch/admin/fault-mode").with(TESTER)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/switch/admin/fault-mode").with(TESTER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test
     void a_fault_with_a_duration_lifts_itself() throws Exception {
-        setFault(TEACHER, "{\"issuerId\":\"BANK_C\",\"mode\":\"BANK_DOWN\",\"durationSeconds\":1}")
+        setFault(TESTER, "{\"issuerId\":\"BANK_C\",\"mode\":\"BANK_DOWN\",\"durationSeconds\":1}")
                 .andExpect(jsonPath("$.expiresAt").isNotEmpty());
         UUID during = UUID.randomUUID();
         issuerAnswers(during, authorized(during));
@@ -228,7 +228,7 @@ class FaultModeIntegrationTest extends IssuerStubIntegrationTest {
                 .andExpect(jsonPath("$.refusalCode").value("BANQUE_INDISPONIBLE"));
 
         Thread.sleep(1200);
-        mvc.perform(get("/api/switch/admin/fault-mode").with(TEACHER)).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/switch/admin/fault-mode").with(TESTER)).andExpect(jsonPath("$.length()").value(0));
         UUID id = UUID.randomUUID();
         issuerAnswers(id, authorized(id));
         authorize(SwitchFixtures.request(id, 1250)).andExpect(jsonPath("$.status").value("AUTORISEE"));

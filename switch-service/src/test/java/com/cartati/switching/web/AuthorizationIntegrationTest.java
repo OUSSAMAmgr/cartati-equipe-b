@@ -178,7 +178,7 @@ class AuthorizationIntegrationTest extends IssuerStubIntegrationTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/switch/transactions/{id}", UUID.randomUUID()).with(TestJwt.user("CLIENT")))
                 .andExpect(status().isForbidden());
-        mvc.perform(get("/api/switch/transactions/{id}", UUID.randomUUID()).with(TestJwt.user("TEACHER")))
+        mvc.perform(get("/api/switch/transactions/{id}", UUID.randomUUID()).with(TestJwt.user("RESILIENCE_TESTER")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("TRANSACTION_INCONNUE"));
     }
